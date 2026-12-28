@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vice Streets • Vice Development</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 50%,#31203e,#100e1c 76%);color:#fff6ee;font:16px Arial,sans-serif;min-height:100svh;display:grid;place-items:center}
+main{width:min(1120px,94vw,155vh)}header,footer,section{display:flex;align-items:center;justify-content:space-between;gap:10px}header{margin-bottom:20px}
+h1{font:italic 1000 clamp(24px,4vw,48px)/1 Arial;letter-spacing:-.07em;margin:5px 0;text-shadow:3px 3px #822456}em{color:#ff799d}
+small{font:bold 11px monospace;letter-spacing:2px;color:#ffc999}
+button,select{background:#292339;color:white;border:1px solid #ffffff32;border-radius:12px;font:bold 15px Arial;padding:13px;cursor:pointer;touch-action:manipulation}
+button:hover{border-color:#70ffe2}button:active{transform:scale(.97)}figure{margin:0;position:relative;border-radius:20px;overflow:hidden;box-shadow:0 15px 50px #08061280}
+canvas{width:100%;display:block;image-rendering:pixelated;touch-action:none}
+#action,#toast{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}
+#action{bottom:6%;background:#80ffdc;color:#15112a;box-shadow:0 4px #237871;padding:14px 24px}
+#toast{top:6%;background:#19132bea;border-radius:10px;padding:12px;color:#88ffdc;font-weight:bold}
+footer{margin-top:18px;color:#c2b6d0;font-size:14px}footer button{min-width:52px;touch-action:none}
+dialog{color:inherit;background:#1b162b;border:4px solid #453853;border-radius:30px;width:min(380px,96vw);padding:22px;line-height:1.6}dialog::backdrop{background:#08041488}progress{accent-color:#80ffdc;width:100%}h2{margin:10px 0}p{color:#dbcfe5}b{color:#80ffdc}
+@media(max-width:650px){canvas{height:56svh}footer span{display:none}small{letter-spacing:1px}header button{font-size:13px}#action{padding:12px}}
+</style>
+<main><header><div><small>VICE DEVELOPMENT</small><h1>VICE <em>STREETS</em></h1></div><button id="phone">▯ &nbsp; Phone · P</button></header>
+<figure><canvas width="640" height="320" aria-label="Street scene"></canvas><button id="action"></button><output hidden id="toast"></output></figure>
+<footer><section><button id="left" aria-label="Walk left">◀</button><button id="right" aria-label="Walk right">▶</button><span>A / D &nbsp; Walk</span></section><span>E &nbsp; Interact &nbsp; · &nbsp; Esc &nbsp; End shift</span><button id="travel">Next corner →</button></footer></main>
+<dialog><section><small>STREETS / PROFILE</small><button id="close">Close ×</button></section><div id="profile"></div><select aria-label="Character"><option>Aman</option><option>Rico</option></select></dialog>
+<script>const rules = {
+  item:'prism', credits:45, xp:25, stock:12, limit:8, delay:1400,
+  refusal:.24, signal:.08,
+  thresholds:Array.from({length:20},(_,i)=>50*i+5*i*(i-1)),
+  tiers:['Rookie','Local','Regular','Icon','Legend'],
+  badges:['Mint','Amber','Coral','Lilac','Gold'],
+  zones:['Palm Pier','Orchid Row','Solar Plaza','Indigo Bay','Crown Heights']
+    .map((name,i)=>({name,left:i*640+200,right:i*640+440,tier:i}))
+}
+                                                                                     
+                            
+                                                   
+                                                        
+ 
+function seeded(seed       ){
+  return ()=> (seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296
+}
+function game(character       , inventory          , clock           , random           , c=rules){
+  if(!character.trim()) throw Error('Invalid character')
+  let p=inventory.load(character,c.item) ?? {xp:0,credits:0,done:0,refused:0,stock:c.stock}
+  if(![p.xp,p.credits,p.done,p.refused,p.stock].every(v=>Number.isSafeInteger(v)&&v>=0)||p.stock>c.stock)
+    throw Error('Invalid save')
+  let serial=0, session=0, used=0, ready=0, x=-1
+                                                             
+  let offer           =null
+  const zone=()=>c.zones.find(z=>x>=z.left&&x<=z.right)
+  const level=()=>c.thresholds.filter(t=>p.xp>=t).length
+  const eligible=()=> (zone()?.tier??Infinity)<=Math.floor((level()-1)/4)
+  function stop(){ session=0; offer=null }
+  function move(position       ){
+    const old=zone()
+    x=Number.isFinite(position)?position:-1
+    if(!zone()||zone()!==old) stop()
+  }
+  function start(){
+    if(session||!eligible()||!p.stock) return false
+    used=0
+    session=++serial
+    return true
+  }
+  function invite(mode              ){
+    if(!session||!eligible()||offer||clock()<ready||!['npc','player'].includes(mode)) return null
+    offer={mode,id:++serial,session}
+    return {...offer}
+  }
+  function resolve(request      ){
+    if(!offer||!request||!session||request.session!==session||request.id!==offer.id||
+       request.mode!==offer.mode||!eligible()||clock()<ready||used>=c.limit||!p.stock) return null
+    const accepted=random()>=c.refusal
+    const signal=random()<c.signal
+    const next=accepted?{...p,stock:p.stock-1,done:p.done+1,credits:p.credits+c.credits,xp:p.xp+c.xp}
+      :{...p,refused:p.refused+1}
+    inventory.commit(character,c.item,next)
+    p=next
+    offer=null
+    ready=clock()+c.delay
+    if(++used>=c.limit||!p.stock) stop()
+    return {accepted,signal}
+  }
+  function refill(){
+    if(session||p.stock||!eligible()) return false
+    const next={...p,stock:c.stock}
+    inventory.commit(character,c.item,next)
+    p=next
+    return true
+  }
+  return {move,start,stop,invite,resolve,refill,state:()=>({...p,level:level(),zone:zone(),eligible:eligible(),
+    session,offer:offer&&{...offer},waiting:clock()<ready})}
+}
+
+const canvas=document.querySelector('canvas'), g=canvas.getContext('2d')
+function box(x,y,w,h,c){g.fillStyle=c;g.fillRect(Math.round(x),Math.round(y),w,h)}
+function label(s,x,y,size,c){g.fillStyle=c;g.textAlign='center';g.font='bold '+size+'px monospace';g.fillText(s,x,y)}
+function palm(x,y,k){
+ g.save();g.translate(x,y);g.scale(k,k)
+ for(let i=0;i<38;i++)box(i*i*.017,i*5,9,6,i%3?'#241935':'#472441')
+ for(let j=0;j<9;j++)for(let i=0;i<34;i++){
+ let a=j*2.4
+ box(i*2*Math.cos(a),i*Math.sin(a)*1.5+i*i*.044,6,5+Math.floor(10*Math.sin(i/11)),j%3?'#211934':'#382044')
+ }
+ g.restore()
+}
+function person(x,color,t,walk,reach,flip){
+ g.save();g.translate(Math.round(x),242);g.scale(flip?-1:1,1)
+ box(-17,-2,35,4,'#20153188')
+ for(let i of [-1,1]){
+ let dx=walk?Math.round(Math.sin(t/85)*5*i):0
+ box(i*5-4,-23,8,16,'#241830');box(i*5-4+dx,-11,8,10,'#241830');box(i*5-4+dx,-4,11,4,'#ffe8d5')}
+ g.translate(0,Math.round(Math.sin(t/350)))
+ box(-10,-44,20,23,color);box(-10,-25,20,4,'#15152c');box(-7,-59,15,16,'#bd6853');box(5,-54,4,7,'#ffb078')
+ box(-9,-61,16,9,'#22152f');box(-8,-55,6,8,'#22152f');box(-8,-62,16,5,color);box(3,-58,10,3,color)
+ box(-12,-42,7,17,'#46244a');box(-11,-40,5,12,color)
+ box(6,-41,6,reach?9:15,color);box(7,-33,reach?15:5,reach?5:11,'#ffad82')
+ g.restore()
+}
+function paint(x,index,name,t,walk,npc,reach,locked){
+ const w=canvas.width, mid=w/2, shift=index*640+320-x
+ g.setTransform(1,0,0,1,0,0)
+ const sky=g.createLinearGradient(0,0,0,175)
+ ;['#674992','#ee6591','#ff9669','#ffe290'].forEach((c,i)=>sky.addColorStop(i/3,c))
+ box(0,0,w,320,sky)
+ for(let i=-47;i<=47;i++){let r=Math.sqrt(47**2-i*i);if(i<0||i%7>1)box(mid-r+shift*.1,87+i,2*r,1,'#fff2ab')}
+ let rand=seeded(91+index)
+ for(let j=0;j<2;j++)for(let i=-30;i<30;i++){
+ let a=mid+i*22+shift*(.16+j*.15),h=70+Math.floor(rand()*65)+j*27
+ box(a,h,24,185-h,j?'#54335e':'#965074')
+ for(let row=h+5;row<175;row+=8)for(let col=3;col<21;col+=6)if(rand()<.32)box(a+col,row,3,3,'#ffbb86')
+ }
+ box(0,166,w,34,'#ac5984')
+ for(let i=0;i<130;i++)box(rand()*w,167+rand()*29,rand()*25,2,'#ffae8588')
+ box(0,190,w,4,'#332442')
+ for(let i=-30;i<30;i++)box(mid+i*30+shift*.6,190,3,18,'#332442')
+ box(0,204,w,47,'#976282');box(0,251,w,69,'#27223d');box(0,251,w,6,'#593956')
+ g.save();g.translate(Math.round(mid+shift),0)
+ for(let i=-15;i<=15;i++){box(i*60,205,2,45,'#744d72');box(i*60,296,35,3,'#94627b')}
+ box(-120,206,240,43,locked?'#fb436f55':'#45ffcd44')
+ box(-120,247,240,3,locked?'#ff799d':'#76ffdf')
+ palm(102,65,.82);palm(-122,36,1);palm(259,27,1.02)
+ box(-360,101,220,117,'#3a2347');box(-360,92,227,14,'#ee7089');box(-360,96,227,4,'#ffdda1')
+ for(let i=-345;i<-150;i+=44){box(i,151,38,56,'#b24876');box(i,155,35,42,'#ff9c72');box(i,169,35,5,'#733354')}
+ box(-360,141,228,4,'#65ffdb');label('NOVA  DINER',-230,132,24,'#ff96bc')
+ box(150,206,158,26,'#2d1641');box(180,187,84,21,'#341e47');box(185,190,73,16,'#93507b');box(217,189,5,19,'#321d42')
+ box(150,208,158,13,'#e14674');box(150,208,158,4,'#ff9e94');box(151,213,18,5,'#fff1bb')
+ for(let i of [182,274]){box(i-12,218,24,22,'#19132b');box(i-7,222,14,13,'#786280')}
+ box(-12,151,24,4,'#271932');box(-82,112,164,31,'#241936');box(-80,114,160,27,'#5dfad2');box(-78,116,156,23,'#263047')
+ label(name.toUpperCase(),0,133,16,'#f2ffe6')
+ g.restore()
+ person(mid,'#65ffda',t,walk,reach,false)
+ person(mid+npc,'#ff6690',t+100,false,reach,true)
+}
+
+const $=s=>document.querySelector(s), dialog=$('dialog'), action=$('#action'), who=$('select')
+const memory=new Map()
+let offline=false
+const adapter={
+ load(id,item){
+   const k='vice.v1.'+id+'.'+item
+   try{return memory.get(k)??JSON.parse(localStorage.getItem(k))}
+   catch{offline=true;return memory.get(k)}
+ },
+ commit(id,item,p){
+   const k='vice.v1.'+id+'.'+item
+   memory.set(k,p)
+   try{localStorage.setItem(k,JSON.stringify(p))}catch{offline=true}
+ }
+}
+const now=()=>performance.now()
+let sim,x,index,dir=0,due=0,hand=0,last=now(),timer
+function toast(s){
+ clearTimeout(timer);$('#toast').textContent=s;$('#toast').hidden=false
+ timer=setTimeout(()=>$('#toast').hidden=true,1900)
+}
+function travel(i){
+ sim.stop();index=i%rules.zones.length
+ const z=rules.zones[index]
+ x=(z.left+z.right)/2;sim.move(x);hand=0;dir=0
+}
+function init(){sim=game(who.value,adapter,now,Math.random);travel(0)}
+init()
+function interact(){
+ const s=sim.state()
+ if(!s.zone){travel(index);return}
+ if(!s.eligible){toast('Unlock at level '+(1+s.zone.tier*4));return}
+ if(!s.stock){sim.refill();toast('Demo inventory refilled');return}
+ if(!s.session){sim.start();due=now()+3000;return}
+ if(s.waiting)return
+ const result=sim.resolve(s.offer||sim.invite('player'))
+ if(!result)return
+ hand=result.accepted?now()+750:0
+ due=now()+3600
+ toast((result.accepted?'+'+rules.xp+' XP   ·   +'+rules.credits+' credits':'Offer declined')+
+ (result.signal?' · RP alert':'')+(!sim.state().session?' · Shift over':''))
+}
+function phone(){
+ if(dialog.open){dialog.close();return}
+ dir=0
+ const s=sim.state(),i=Math.floor((s.level-1)/4),base=rules.thresholds[s.level-1],next=rules.thresholds[s.level]
+ $('#profile').innerHTML='<h2>'+rules.tiers[i]+' · LV '+s.level+'</h2><progress value="'+(next?s.xp-base:1)+'" max="'+(next?next-base:1)+'"></progress><br>'+s.xp+' XP · '+(next?next-s.xp+' to next level':'Max level')+
+ '<p>'+s.done+' complete · '+s.refused+' refused<br>'+s.credits+' credits · '+s.stock+' × '+rules.item+'</p><small>CORNERS / BADGES</small><p>'+
+ rules.zones.map((z,j)=>'<section><span>'+z.name+'</span>'+(j<=i?'<b>◆ '+rules.badges[j]+'</b>':'LV '+(4*j+1))+'</section>').join('')+'</p><small>STORY · COMING LATER</small><p>Midnight Radio · Solo / Co-op</p>'+(offline?'Session only · storage unavailable':'')
+ dialog.showModal()
+}
+who.onchange=()=>{init();dialog.close();phone()}
+$('#phone').onclick=$('#close').onclick=phone
+$('#travel').onclick=()=>travel(index+1)
+action.onclick=interact
+function walk(d){
+ const active=sim.state().session
+ x=Math.max(0,Math.min(3199,x+d))
+ index=Math.floor(x/640);sim.move(x)
+ if(active&&!sim.state().session){hand=0;toast('Left corner · Shift over')}
+}
+for(const [id,d] of [['#left',-1],['#right',1]]){
+ $(id).onpointerdown=e=>{e.currentTarget.setPointerCapture(e.pointerId);dir=d;walk(d*5)}
+ $(id).onlostpointercapture=()=>dir=0
+ $(id).onclick=e=>{if(!e.detail)walk(20*d)}
+}
+const direction=k=>({a:-1,d:1,arrowleft:-1,arrowright:1})[k.toLowerCase()]
+window.onkeydown=e=>{
+ if(e.repeat||e.ctrlKey||e.altKey||e.metaKey)return
+ const k=e.key.toLowerCase()
+ if(k==='p')return phone()
+ if(dialog.open)return
+ if(direction(k)){dir=direction(k);walk(dir*4)}
+ if(k==='e')interact()
+ if(k==='escape'){sim.stop();hand=0}
+}
+window.onkeyup=e=>{if(direction(e.key)===dir)dir=0}
+window.onblur=()=>dir=0
+function frame(t){
+ const width=innerWidth<=650?Math.round(320*canvas.clientWidth/canvas.clientHeight):640
+ if(canvas.width!==width)canvas.width=width
+ if(dir)walk(dir*Math.min(50,t-last)*.14)
+ last=t
+ let s=sim.state()
+ if(!dialog.open&&s.session&&!s.offer&&t>=due){sim.invite('npc');s=sim.state()}
+ const text=!s.zone?'Return to corner':!s.eligible?'Locked · Level '+(s.zone.tier*4+1):!s.stock?'E  ·  Refill demo stock':!s.session?'E  ·  Start shift':s.waiting?'One moment…':s.offer?'E  ·  Accept request':'E  ·  Offer prism'
+ if(action.textContent!==text)action.textContent=text
+ paint(x,index,rules.zones[index].name,t,dir,t<hand?39:s.offer?48:s.session?72:96,t<hand,!s.eligible)
+ requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+</script></html>

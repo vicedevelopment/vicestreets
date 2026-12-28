@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vice Streets • Vice Development</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 50%,#31203e,#100e1c 76%);color:#fff6ee;font:16px Arial,sans-serif;min-height:100svh;display:grid;place-items:center}
+main{width:min(1120px,94vw,155vh)}header,footer,section{display:flex;align-items:center;justify-content:space-between;gap:10px}header{margin-bottom:20px}
+h1{font:italic 1000 clamp(24px,4vw,48px)/1 Arial;letter-spacing:-.07em;margin:5px 0;text-shadow:3px 3px #822456}em{color:#ff799d}
+small{font:bold 11px monospace;letter-spacing:2px;color:#ffc999}
+button,select{background:#292339;color:white;border:1px solid #ffffff32;border-radius:12px;font:bold 15px Arial;padding:13px;cursor:pointer;touch-action:manipulation}
+button:hover{border-color:#70ffe2}button:active{transform:scale(.97)}figure{margin:0;position:relative;border-radius:20px;overflow:hidden;box-shadow:0 15px 50px #08061280}
+canvas{width:100%;display:block;image-rendering:pixelated;touch-action:none}
+#action,#toast{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}
+#action{bottom:6%;background:#80ffdc;color:#15112a;box-shadow:0 4px #237871;padding:14px 24px}
+#toast{top:6%;background:#19132bea;border-radius:10px;padding:12px;color:#88ffdc;font-weight:bold}
+footer{margin-top:18px;color:#c2b6d0;font-size:14px}footer button{min-width:52px;touch-action:none}
+dialog{color:inherit;background:#1b162b;border:4px solid #453853;border-radius:30px;width:min(380px,96vw);padding:22px;line-height:1.6}dialog::backdrop{background:#08041488}progress{accent-color:#80ffdc;width:100%}h2{margin:10px 0}p{color:#dbcfe5}b{color:#80ffdc}
+@media(max-width:650px){canvas{height:56svh}footer span{display:none}small{letter-spacing:1px}header button{font-size:13px}#action{padding:12px}}
+</style>
+<main><header><div><small>VICE DEVELOPMENT</small><h1>VICE <em>STREETS</em></h1></div><button id="phone">▯ &nbsp; Phone · P</button></header>
+<figure><canvas width="640" height="320" aria-label="Street scene"></canvas><button id="action"></button><output hidden id="toast"></output></figure>
+<footer><section><button id="left" aria-label="Walk left">◀</button><button id="right" aria-label="Walk right">▶</button><span>A / D &nbsp; Walk</span></section><span>E &nbsp; Interact &nbsp; · &nbsp; Esc &nbsp; End shift</span><button id="travel">Next corner →</button></footer></main>
+<dialog><section><small>STREETS / PROFILE</small><button id="close">Close ×</button></section><div id="profile"></div><select aria-label="Character"><option>Aman</option><option>Rico</option></select></dialog>
+<script>/*GAME*/</script></html>
