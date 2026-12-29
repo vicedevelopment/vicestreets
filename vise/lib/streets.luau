@@ -6,14 +6,14 @@ M.config = {
     range = 3, requestDelay = 3,
     keys = {mark="F8", interact="E", stop="X", status="K", routes="J", dev="F7"},
     development = false, -- Enabled only in the local developer build.
-    allowMark = true, radius = 45, height = 4, edge = 7, grace = 5,
+    allowMark = true, radius = 225, height = 4, edge = 15, grace = 5,
     names = {},
-    tiers = {"Rookie", "Local", "Regular", "Icon", "Legend"},
+    tiers = {"Unknown", "Hustler", "Regular", "Connected", "Kingpin"},
     badges = {"Mint", "Amber", "Coral", "Lilac", "Gold"},
     required = {1,5,9,13,17},
 }
 local c = M.config
-for i,level in ipairs(c.required) do c.names[i] = "Level "..level.." area" end
+for i,title in ipairs(c.tiers) do c.names[i] = title.." area" end
 
 function M.threshold(level)
     return (level-1)*(50+5*(level-2))
@@ -23,6 +23,18 @@ function M.level(p)
     local n = 1
     while n < 20 and p.xp >= M.threshold(n+1) do n += 1 end
     return n
+end
+
+function M.rank(p)
+    local tier = math.floor((M.level(p)-1)/4)+1
+    local nextLevel = c.required[tier+1]
+    local left = if nextLevel then M.threshold(nextLevel)-p.xp else 0
+    return tier,c.tiers[tier],left,c.tiers[tier+1]
+end
+
+function M.progress(p)
+    local _,title,left,target = M.rank(p)
+    return title..(if target then " / "..left.." XP to "..target else " / Top rank")
 end
 
 function M.profile(saved)
@@ -48,24 +60,28 @@ function M.corner(zones, pos)
 end
 
 function M.size()
-    return math.clamp(math.floor(c.radius),20,90)
+    return math.clamp(math.floor(c.radius),20,450)
 end
 
--- Project old 12-unit circles onto the new size without touching storage.
+-- Expand legacy circles in memory. Never relocate their centers.
 -- Adjacent automatic slots share the gap. A manual radius keeps its footprint.
+local function automatic(z)
+    return z.autoRadius or (z.autoRadius == nil and (z.radius == 12 or z.radius == 45))
+end
+
 function M.layout(source)
     local zones = {}
     for i=1,#c.names do
         local z = source[i]
         if z then
             zones[i] = table.clone(z)
-            if z.radius == 12 or z.autoRadius then
+            if automatic(z) then
                 local size = M.size()
                 for j=1,#c.names do
                     local other = source[j]
                     if i ~= j and other then
                         local d = math.sqrt((z.x-other.x)^2+(z.y-other.y)^2)
-                        local room = if other.radius == 12 or other.autoRadius then d/2 else d-other.radius
+                        local room = if automatic(other) then d/2 else d-other.radius
                         size = math.min(size,math.ceil(room)-1)
                     end
                 end
@@ -100,7 +116,7 @@ function M.edit(zones, index, pos, save)
         updated[index] = false
         if pos then
             for _,z in ipairs(updated) do
-                if z and (z.x-pos.x)^2+(z.y-pos.y)^2 <= (z.radius+M.size())^2 then
+                if z and (z.x-pos.x)^2+(z.y-pos.y)^2 <= (if automatic(z) then math.max(z.radius,2*math.min(M.size(),45)) else z.radius+M.size())^2 then
                     return nil,"Too close to another corner"
                 end
             end
