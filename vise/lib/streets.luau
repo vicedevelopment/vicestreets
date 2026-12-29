@@ -4,7 +4,8 @@ M.config = {
     profile = "slot1", item = "prism", stock = 12, credits = 45, xp = 25,
     refusal = 0.24, signal = 0.08, cooldown = 1.4, limit = 8,
     range = 3, requestDelay = 3,
-    keys = {mark="F8", interact="E", stop="X", status="K"},
+    keys = {mark="F8", interact="E", stop="X", status="K", routes="J", dev="F7"},
+    development = true, -- Private alpha only. Disable to remove the editor and test controls.
     allowMark = true, radius = 12, height = 4,
     names = {"Palm Pier", "Orchid Row", "Solar Plaza", "Indigo Bay", "Crown Heights"},
     tiers = {"Rookie", "Local", "Regular", "Icon", "Legend"},
@@ -37,11 +38,57 @@ function M.profile(saved)
 end
 
 function M.corner(zones, pos)
-    for i,z in ipairs(zones) do
-        if math.abs(pos.z-z.z) <= c.height and
+    for i=1,#c.names do
+        local z = zones[i]
+        if z and math.abs(pos.z-z.z) <= c.height and
            (pos.x-z.x)^2 + (pos.y-z.y)^2 <= z.radius^2 then return i end
     end
     return nil
+end
+
+-- A cleared slot is false, not nil: the JSON array must retain every later tier.
+-- Dense alpha.1/.2 arrays are read unchanged. No write happens on load.
+function M.vacant(zones)
+    for i=1,#c.names do
+        if not zones[i] then return i end
+    end
+    return nil
+end
+
+function M.edit(zones, index, pos, save)
+    if index ~= "all" and (type(index) ~= "number" or not c.names[index]) then
+        return nil,"Invalid corner"
+    end
+    local updated = {}
+    for i=1,#c.names do
+        updated[i] = if index == "all" then false else zones[i] or false
+    end
+    if index ~= "all" then
+        updated[index] = false
+        if pos then
+            for _,z in ipairs(updated) do
+                if z and (z.x-pos.x)^2+(z.y-pos.y)^2 <= (z.radius+c.radius)^2 then
+                    return nil,"Too close to another corner"
+                end
+            end
+            updated[index] = {x=pos.x,y=pos.y,z=pos.z,radius=c.radius}
+        end
+    end
+    if not save(updated) then return nil,"Corner save failed" end
+    return updated,nil
+end
+
+function M.unlocked(zones,p)
+    local open = {}
+    local level = M.level(p)
+    for i,required in ipairs(c.required) do
+        if zones[i] and level >= required then table.insert(open,i) end
+    end
+    return open
+end
+
+function M.distance(a,b)
+    return math.floor(math.sqrt((a.x-b.x)^2+(a.y-b.y)^2+(a.z-b.z)^2)+0.5)
 end
 
 function M.near(a,b)

@@ -35,17 +35,14 @@ local function position(ped)
 end
 
 local function mark(pos)
-    if #zones >= #c.names then return notify("All corners assigned") end
-    for _,z in ipairs(zones) do
-        if (z.x-pos.x)^2+(z.y-pos.y)^2 <= (z.radius+c.radius)^2 then
-            return notify("Choose a separate corner")
-        end
-    end
-    local updated = table.clone(zones)
-    table.insert(updated,{x=pos.x,y=pos.y,z=pos.z,radius=c.radius})
-    if not vise.storage.set("corners",updated) then return notify("Corner save failed") end
+    local index = rules.vacant(zones)
+    if not index then return notify("All five corners marked") end
+    local updated,err = rules.edit(zones,index,pos,function(value)
+        return vise.storage.set("corners",value)
+    end)
+    if not updated then return notify(err) end
     zones = updated
-    notify("Corner marked: "..c.names[#zones].." / "..keys.interact.." to start")
+    notify("Corner marked: "..c.names[index])
 end
 
 -- Offset the query so the player is outside its search radius.
@@ -105,7 +102,10 @@ local function update(dt)
     if not shift.active() then finish() end
     if not id then
         if #zones == 0 and c.allowMark then prompt = keys.mark.."   Mark first corner" end
-        if interact then notify("Outside corner / "..keys.mark.." to mark") end
+        if interact then
+            if c.allowMark and rules.vacant(zones) then notify("Outside corner / "..keys.mark.." to mark")
+            else notify("Outside corner / all five marked") end
+        end
         return
     end
     if not eligible then
