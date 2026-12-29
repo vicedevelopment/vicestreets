@@ -93,6 +93,7 @@ local vise={
                 buffer.writestring(args[2],0,"WhatUp")
                 return 6
             end
+            if name=="MAP::_BLIP_SET_TEXT_BY_HASH" then assert(args[2]==77);return end
             if name=="PLAYER::PLAYER_PED_ID" then return player end
             if name=="ENTITY::DOES_ENTITY_EXIST" then return args[1]==player or candidate end
             if name=="ENTITY::IS_ENTITY_DEAD" then return args[1]==ped and invalid=="dead" end
@@ -167,15 +168,29 @@ modules.game_ui.phone={app=function(options)
     tile=options
     return 99
 end}
-function modules.game_ui.prompt_on(h,text,at,press)
-    assert(h==ped and text=="Offer prism" and at[3]==1 and not prompt)
-    if disabled then return nil,"no provider" end
-    prompt={press=press,text=text,
-        exists=function(self) return prompt==self end,
-        remove=function(self) assert(self==prompt);prompt=nil end,
-        set_text=function(self,s) self.text=s end}
-    return prompt
-end
+local created,hidden=0,0
+modules.ui_kit={
+    label=function(ped,text,opts)
+        assert(not prompt and opts.max_distance==3)
+        created+=1
+        prompt={text=text,set=function(self,v) self.text=v.text end,
+            remove=function(self) assert(self==prompt);hidden+=1;prompt=nil end}
+        return prompt
+    end,
+    tick=function() assert(prompt) end,
+}
+local rings={}
+modules.world_nav={
+    add_radius_blip=function(x,y,z,r,opts)
+        assert(opts.style==223 and opts.sprite==222 and r==225)
+        local id=newId()
+        rings[id]=x
+        return id
+    end,
+    remove_blip=function(id) assert(rings[id]);rings[id]=nil;return true end,
+}
+vise.gameui.text_key=function(name) assert(string.find(name," area boundary"));return 77 end
+vise.gameui.text_key_release=function(k) assert(k==77) end
 local function require(name) return assert(modules[name],name) end
 local mockContact
 modules.phone_comms={
@@ -216,6 +231,8 @@ end
 local function shows(s) assert(#sms>0 and string.find(sms[#sms],s,1,true),tostring(sms[#sms]).." expected "..s) end
 step()
 assert(writes==0 and #sms==0 and count()==1 and not waypoint)
+local rid,x=next(rings)
+assert(x==500 and next(rings,rid)==nil)
 assert(registered and thread[1].text=="Old message" and thread[2].from=="player")
 assert(string.find(commands,"Start shift",1,true))
 local function reply(n)
@@ -286,26 +303,18 @@ step()
 assert(not prompt)
 pos.x=630
 step()
-local stale=prompt.press
-stale()
+local oldLabel=prompt
 candidate=false
-step()
-assert(not prompt and writes==0)
+step("E")
+assert(prompt==oldLabel and writes==0)
 candidate=true
-step()
-local replaced=prompt.press
-replaced()
+step("E")
 ped=string.rep("C",16)
-step()
-assert(prompt and prompt.press~=replaced and writes==0)
-replaced()
-stale()
+step("E")
+assert(prompt and prompt~=oldLabel and writes==0)
 step(nil,4)
-assert(prompt.text=="Accept request" and writes==0)
-prompt.press()
-prompt.press()
-prompt.exists=function() return false end
-step(nil,0.1)
+assert(string.find(prompt.text,"Accept request") and writes==0)
+step("E")
 assert(not prompt)
 assert(writes==1 and store[key].done+store[key].refused==1)
 step("E")
@@ -318,60 +327,37 @@ assert(writes==2 and store[key].done>0)
 assert(store[key].stock==12-store[key].done and store[key].credits==store[key].done*45)
 step("X",4)
 shows("Shift ended")
--- Native prompt manager with a flickering interaction target. Never
--- consume a press after losing focus or accept it against another NPC.
-local context,down,created,hidden=nil,false,0,0
-function vise.gameui.prompt(label)
-    assert(not context)
-    created+=1
-    context=created
-    return context
-end
-function vise.gameui.prompt_pressed(id)
-    assert(id==context)
-    local result=down
-    down=false
-    return result
-end
-function vise.gameui.prompt_hide(id)
-    assert(context==id)
-    hidden+=1
-    context=nil
-    return true
-end
+-- No social menu slots. Keep one label through a short focus gap.
 step("E",4)
 step()
-assert(context and created==1)
+local current=prompt
 candidate=false
-down=true
 step("E")
-assert(context and writes==2 and not down)
+assert(prompt==current and writes==2)
 candidate=true
 step("pad_DPAD_RIGHT")
-assert(context and created==1 and writes==2)
+assert(prompt==current and writes==2)
 step("pad_DPAD_RIGHT")
-assert(not context and writes==3 and hidden==1)
+assert(not prompt and writes==3)
 step(nil,2)
 step("E")
-assert(not context and writes==4)
+assert(not prompt and writes==4)
 step(nil,2)
-down=true
 step("E")
-assert(not context and writes==5)
+assert(not prompt and writes==5)
 step(nil,2)
 candidate=false
 step()
-step(nil,0.23)
-assert(not context and writes==5)
+step(nil,0.45)
+assert(not prompt and writes==5)
 candidate=true
 step()
 offset=6
 step("E")
-assert(not context and writes==5)
+assert(not prompt and writes==5 and created==hidden)
 offset=1
 step("X",4)
-vise.gameui.prompt=nil
-print("PASS: context glyph API, transient focus, stale input, keyboard, gamepad and simultaneous press")
+print("PASS: one world label, focus changes, keyboard and controller")
 local earned=store[key]
 step("F7",4)
 step("F7",0.1)
@@ -409,8 +395,7 @@ step(nil,0.2)
 local level=modules.streets.level(store[key])
 for i=1,7 do
     if modules.streets.level(store[key])>level then break end
-    if prompt then prompt.press() end
-    step(nil,4)
+    step(if prompt then "E" else nil,4)
     step(nil,1.5)
 end
 assert(modules.streets.level(store[key])>level)
@@ -576,7 +561,7 @@ if access then
     assert(writes==before+3 and count()==2 and not store.corners[2] and store.corners[3].x==1550)
     step("UP")
     confirm()
-    assert(writes==before+4 and count()==0 and store[key].xp==rep)
+    assert(writes==before+4 and count()==0 and not next(rings) and store[key].xp==rep)
     step("BACKSPACE")
     has("No areas marked")
     step("BACKSPACE")
@@ -611,6 +596,9 @@ assert(#thread==old+1 and overlay==0 and string.find(thread[#thread].text,"Off s
 poll=true
 step()
 assert(#thread==old+1)
+poll=true
+step(nil,2)
+assert(#thread==old+1,"reopening the tile duplicated a status")
 generation+=1
 grid[2].locked=true
 step()

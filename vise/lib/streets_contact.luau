@@ -1,38 +1,26 @@
--- The SDK exposes the interaction target and standalone prompts. Do not
--- replace native social options or guess a target from nearby pedestrians.
-local M = {}
+-- VISE UI Kit labels follow the validated pedestrian in world space.
+local M={}
 function M.new(game,rules,position,log)
-    local api = {}
-    local target,handle,press,context,missedAt
-    local epoch = 0
-    local output = buffer.create(16)
+    local api={}
+    local ok,kit=pcall(require,"ui_kit")
+    local target,label,missedAt
+    local output=buffer.create(16)
     local previous,nextLog=nil,0
-
-    local function hide()
-        if context then
-            pcall(vise.gameui.prompt_hide,context)
-            context=nil
-        end
+    local function remove()
+        if label then pcall(label.remove,label); label=nil end
     end
-
-    local function show(label)
-        if not vise.gameui.prompt then return false end
-        local ok,id=pcall(vise.gameui.prompt,label)
-        if ok and type(id)=="number" and id>0 then
-            context=id
-            return true
-        end
-        return false
-    end
-
     function api.clear()
-        epoch += 1
-        target,press,missedAt = nil,nil,nil
-        hide()
-        if handle then
-            local old = handle
-            handle = nil
-            pcall(old.remove,old)
+        remove()
+        target,missedAt=nil,nil
+    end
+    local function caption(action)
+        local pad=vise.input.pad_connected and vise.input.pad_connected()
+        return action.."   "..(if pad then "D-pad Right" else rules.config.keys.interact)
+    end
+    function api.tick(dt)
+        if ok and label then
+            local drawn=pcall(kit.tick,dt)
+            if not drawn then remove(); ok=false; log("world label unavailable / use shift controls") end
         end
     end
 
@@ -65,63 +53,34 @@ function M.new(game,rules,position,log)
         return ped,reason
     end
 
-    -- Keep the manager label stable for brief focus dropouts. Discard
-    -- every input during the gap, including the first frame back.
     function api.gap(reason,now)
-        if not context or reason~="no interaction target" then return false end
+        if not target or reason~="no interaction target" then return false end
         missedAt=missedAt or now
-        if now-missedAt>=0.22 then return false end
-        pcall(vise.gameui.prompt_pressed,context)
-        return true
+        return now-missedAt<0.4
     end
 
     function api.pick(ped,keyPressed)
-        if target~=ped then api.clear() end
-        if not ped then return false end
-        if context then
-            local ok,down,why=pcall(vise.gameui.prompt_pressed,context)
-            local reacquired=missedAt~=nil
-            missedAt=nil
-            if not ok or why=="not_found" then
-                api.clear()
-            elseif reacquired then
-                return false
-            else
-                return down==true or keyPressed
-            end
-        end
-        -- Some hosts retire the prompt on completion. The actor and
-        -- focus were revalidated this tick before checking the press.
-        if press==epoch then press=nil; return true end
-        if handle and not handle:exists() then api.clear() end
-        if not target then
+        if target~=ped then
+            api.clear()
+            if not ped then return false end
             target=ped
-            -- VISE's prompt manager owns the context binding and its glyph.
-            if show("Offer prism") then
-                log("context prompt registered / Offer prism")
-                return false
+            if ok then
+                local made,item=pcall(kit.label,ped,caption("Offer prism"),{height=1.12,max_distance=rules.config.range})
+                if made and item then label=item end
             end
-            local token=epoch
-            local ok,h=pcall(game.prompt_on,ped,"Offer prism",{0,0,1},function()
-                if target==ped and epoch==token and handle then press=token end
-            end)
-            if ok and h then
-                handle=h
-                log("focused pedestrian / native prompt")
-            else
-                log("native prompt declined / keyboard fallback")
-                return false,true
-            end
+            if not label then log("world label unavailable / use shift controls") end
+            return false
+        end
+        if missedAt then
+            missedAt=nil
+            if label then label:set({text=caption("Offer prism")}) end
             return false
         end
         return keyPressed
     end
 
     function api.request()
-        if context then
-            hide()
-            show("Accept request")
-        elseif handle then handle:set_text("Accept request") end
+        if label then label:set({text=caption("Accept request")}) end
     end
     return api
 end

@@ -61,20 +61,6 @@ local vise={
 -- INSERT SDK
 local game=registry.game_ui
 local rules=registry.streets
-local contact=registry.streets_contact.new(game,rules,unused,print)
-assert(not contact.pick(ped,false))
-assert(live and grant and word=="Offer prism")
-game.update()
-assert(not contact.pick(ped,false))
-contact.request()
-assert(word=="Accept request")
-pressed=true
-game.update()
-assert(contact.pick(ped,false))
-game.update()
-assert(not contact.pick(ped,false))
-contact.clear()
-assert(not live)
 local drawn=false
 local view={app=function(model) drawn=model.rank;return true end}
 local actions={log=print,status=unused,route=unused}
@@ -90,4 +76,4 @@ assert(token==27 and drawn=="Unknown")
 app.hide()
 assert(token==0)
 game.close_all()
-print("PASS: VISE 0.9.10 prompt handles, press dispatch, phone app registration and launch callbacks")
+print("PASS: VISE 0.9.10 phone app registration and launch callbacks")

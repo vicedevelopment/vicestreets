@@ -1,4 +1,4 @@
--- Vice Streets | offline VISE 0.9.10 | alpha.8
+-- Vice Streets | offline VISE 0.9.10 | alpha.9
 local rules = require("streets")
 local game = require("game_ui")
 local c = rules.config
@@ -302,8 +302,7 @@ local function update()
         return
     end
     local offer=interact or vise.input.pad_just_pressed("DPAD_RIGHT")
-    local picked,fallback = focus.pick(ped,offer)
-    if fallback and not picked then notify("Offer prism: "..keys.interact.." or D-pad Right / stay focused","contact") end
+    local picked = focus.pick(ped,offer)
     if not picked then
         if not ticket and time-since >= c.requestDelay then
             ticket = shift.invite(id,ped,"npc",time)
@@ -327,10 +326,10 @@ end
 
 
 vise.on_unload(function(reason)
-    if reason~="shutdown" then app.unload(); finish() end
+    if reason~="shutdown" then ui.clearRings(); app.unload(); finish() end
 end)
 local mapRetry, warned = 0,false
-log("alpha.8 loaded / Connect notifications")
+log("alpha.9 loaded / Connect notifications")
 vise.on_tick(function(dt)
     time += dt
     if not vise.native.available() then connect.take(); app.hide(); finish(); return end
@@ -342,9 +341,10 @@ vise.on_tick(function(dt)
         return
     end
     if not actor or not vise.native.handle_valid(actor) then return end
+    focus.tick(dt)
     ui.display(time)
     if time >= mapRetry then
-        local synced,why = pcall(ui.sync,time,rules.unlocked(zones,stats),zones,c.names)
+        local synced,why = pcall(ui.sync,time,rules.unlocked(zones,stats),zones,c.names,config.showRadius)
         if not synced then
             mapRetry = time+15
             log("map unavailable: "..tostring(why))

@@ -69,12 +69,38 @@ function M.new(game,connect,log)
         return category,why
     end
 
-    -- One named POI per unlocked slot. A radius blip is a second list entry
-    -- on this host, so the circle is used for gameplay only.
+    -- A radius has its own map row on some builds. Assign the mod style
+    -- and an explicit label before keeping it, never the default legend.
+    local loaded,nav=pcall(require,"world_nav")
+    local rings={}
+    local function drop(i)
+        local r=rings[i]
+        if not r then return end
+        nav.remove_blip(r.id)
+        vise.gameui.text_key_release(r.key)
+        rings[i]=nil
+    end
+    function api.clearRings()
+        for i in pairs(rings) do drop(i) end
+    end
+    local function ring(i,z,name)
+        local key=vise.gameui.text_key(name.." boundary")
+        if type(key)~="number" then return false end
+        local id=nav.add_radius_blip(z.x,z.y,z.z,z.radius,{style=style,sprite=sprite})
+        if id and pcall(vise.native.call,"MAP::_BLIP_SET_TEXT_BY_HASH","i32,u32->",id,key) then
+            rings[i]={id=id,key=key,zone=z}
+            return true
+        end
+        if id then nav.remove_blip(id) end
+        vise.gameui.text_key_release(key)
+        return false
+    end
+
     function api.update()
         if not vise.gameui.available() then return end
         local current = vise.gameui.generation()
         if generation and generation ~= current then
+            api.clearRings()
             game.close_all()
             pins,nextTry = {},0
             row,sprite,style,category = nil,nil,nil,nil
@@ -83,10 +109,13 @@ function M.new(game,connect,log)
         game.update()
     end
 
-    function api.sync(now,open,zones,names)
+    function api.sync(now,open,zones,names,showRadius)
         if not vise.gameui.available() then return end
         local wanted = {}
         for _,i in ipairs(open) do wanted[i] = zones[i] end
+        for i,r in pairs(rings) do
+            if not showRadius or wanted[i]~=r.zone then drop(i) end
+        end
         for i,pin in pairs(pins) do
             local z = wanted[i]
             if not z or z.x~=pin.zone.x or z.y~=pin.zone.y or z.z~=pin.zone.z then
@@ -103,6 +132,10 @@ function M.new(game,connect,log)
             return
         end
         for _,i in ipairs(open) do
+            if loaded and showRadius and not rings[i] and not ring(i,zones[i],names[i]) then
+                nextTry=now+15
+                log("boundary unavailable / keeping center pin")
+            end
             if not pins[i] then
                 local id,err = map.poi(names[i],zones[i],"vd_corners",{text=names[i],persist=false})
                 if id then
