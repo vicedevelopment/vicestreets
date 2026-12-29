@@ -37,6 +37,7 @@ end
 local failWrite=false
 local generation = 1
 local textReady=true
+local filling,badRect=false,false
 local tile,paints,labels,overlay,hudReady,phoneOpen=nil,{},{},0,true,false
 local openedThread,avatar,bound=0,nil,0
 local thread,commands,queue,registered={},"",nil,false
@@ -55,8 +56,8 @@ local bridge={
     contact_remove=yes,
     contact_poll=noop,
     is_open=function() return phoneOpen end,
-    screen_rect=function() return 0.775,0.445,0.175,0.485 end,
-    screen_state=function() return {home_active=phoneOpen,overlay_token=overlay} end,
+    screen_rect=function() if badRect then return nil end;return 0.775,0.445,0.175,0.485 end,
+    screen_state=function() return {home_active=phoneOpen,home_fill_active=filling,overlay_token=overlay} end,
     overlay_set=function(token,on)
         assert(token==99)
         overlay=if on then token else 0
@@ -428,16 +429,23 @@ shows("XP")
 assert(waypoint.x==500)
 -- Launch the actual registered callback, draw its phone-only view,
 -- exercise navigation, then remove display support and verify release.
-assert(tile and table.find(labels,"Unknown"))
+assert(tile and #labels==0)
 step("X",4)
 local before=writes
-modules.streets_config.showHud=false
-step()
-assert(#labels==0)
-modules.streets_config.showHud=true
 phoneOpen=true
+filling=true
 tile.on_open(99)
 step("ENTER")
+assert(overlay==0 and #labels==0 and writes==before)
+filling=false
+badRect=true
+step("ENTER")
+assert(overlay==99 and #labels==0)
+-- A native grid reset can clear ownership before the first usable frame.
+overlay=0
+badRect=false
+step("ENTER")
+assert(writes==before)
 local access=modules.streets.config.development and modules.streets_config.password~=nil
 assert((table.find(labels,"Vice Streets Admin")~=nil)==access)
 assert(overlay==99 and table.find(labels,"Marked corner 1") and not table.find(labels,"Marked corner 2"))
@@ -688,4 +696,4 @@ pressed="unload"
 for _,f in ipairs(callbacks) do f("reload") end
 assert(#blocked==0,blocked[1])
 print("PASS: Connect SMS, throttle, nearest unlocked GPS, single pictogram POI, no global input capture, profile isolation, exchanges and grace")
-print("PASS: home tile, painted rank and route, back, close, HUD toggle, overlay loss")
+print("PASS: home tile, painted rank and route, back, close, grid fill, no persistent HUD, overlay loss")

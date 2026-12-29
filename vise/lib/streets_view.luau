@@ -17,38 +17,12 @@ local function label(x,y,text,size,c,weight,align)
     if not ok then error("phone text not ready") end
 end
 
--- Three facets, drawn from line segments at the final display scale.
-local function prism(x,y,s)
-    local function line(a,b,c,d)
-        vise.ui.draw_line(x+s*a,y+s*b,x+s*c,y+s*d,mint[1],mint[2],mint[3],1,math.max(1,s*0.085))
-    end
-    line(0,0.32,0.25,0.04)
-    line(0.25,0.04,0.75,0.04)
-    line(0.75,0.04,1,0.32)
-    line(0,0.32,1,0.32)
-    line(0,0.32,0.5,0.98)
-    line(1,0.32,0.5,0.98)
-    line(0.25,0.32,0.5,0.98)
-    line(0.75,0.32,0.5,0.98)
-end
-
-function M.hud(config,title,stock)
-    local w,h = vise.ui.viewport_size()
-    if w<640 or h<360 then return end
-    local s = math.min(w/1920,h/1080)
-    local x,y = w*0.955-188*s,h*math.clamp(config.hudY,0.15,0.85)
-    box(x,y,188*s,36*s,ink,8*s,0.84)
-    prism(x+11*s,y+8*s,20*s)
-    label(x+40*s,y+8*s,tostring(stock),18*s,mint,2)
-    label(x+176*s,y+8*s,title,18*s,ice,1,2)
-end
-
 function M.app(model)
     local vw,vh = vise.ui.viewport_size()
     local rx,ry,rw,rh = vise.gameui.phone.screen_rect()
-    if not (rx and ry and rw and rh) or rx<0 or ry<0 or rx+rw>1.001 or ry+rh>1.001 then return false end
+    if not (rx and ry and rw and rh) or rx<0 or ry<0 or rx+rw>1.001 or ry+rh>1.001 then return false,"invalid phone rectangle" end
     local x,y,w,h = rx*vw,ry*vh,rw*vw,rh*vh
-    if w<160 or h<260 then return false end
+    if w<160 or h<260 then return false,"phone rectangle too small" end
     local s = math.min(w/320,h/500)
     local left,top = x+(w-320*s)/2,y+(h-500*s)/2
     local function rect(a,b,width,height,color,r)
@@ -59,8 +33,7 @@ function M.app(model)
     end
     vise.ui.push_clip_rect(x,y,w,h)
     box(x,y,w,h,ink,0)
-    prism(left+20*s,top+16*s,22*s)
-    text(51,19,"VICE STREETS",16,ice,2)
+    text(21,19,"VICE STREETS",16,ice,2)
     text(298,20,model.shift,13,mint,1,2)
     rect(16,54,288,134,panel,17)
     text(32,67,model.rank,28,ice,2)

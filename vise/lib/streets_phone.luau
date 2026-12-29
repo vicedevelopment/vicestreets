@@ -14,7 +14,11 @@ function M.new(game,rules,config,view,actions)
     local tile,generation,launch,model,claim,drawn
     local time,retry,touched,painted = 0,0,0,0
     local index,note,visible = 1,"",false
-    local title,stock
+    local deadline,paintIssue,submitted,reportedFrame
+    local nextReport=0
+    local function report(message)
+        if time>=nextReport then actions.log(message);nextReport=time+2 end
+    end
     local c = rules.config
 
     function api.close()
@@ -27,7 +31,7 @@ function M.new(game,rules,config,view,actions)
 
     local function unavailable(reason)
         api.close()
-        actions.log("dashboard unavailable / "..reason)
+        report("dashboard unavailable / "..reason)
         actions.fallback()
     end
 
@@ -56,7 +60,10 @@ function M.new(game,rules,config,view,actions)
         local options={
             id="vicestreets",label="Vice Streets",
             on_open=function(value)
-                if value==tile and not claim then launch=value end
+                if value==tile and not claim and not launch then
+                    launch,deadline,reportedFrame=value,time+1.5,false
+                    paintIssue,submitted=nil,false
+                end
             end,
         }
         if vise.gameui.picture_load then options.icon_key=shortcut.picture() end
@@ -83,17 +90,24 @@ function M.new(game,rules,config,view,actions)
         if not visible then return end
         if claim and model then
             local state=bridge.screen_state()
-            if type(state)=="table" and state.home_active and state.overlay_token==claim
-                and not state.native_overlay_busy and view.app(model) then
-                drawn,painted=model,time
+            if type(state)~="table" or not state.home_active or state.home_fill_active
+                or state.overlay_token~=claim or state.native_overlay_busy then
+                drawn,paintIssue=nil,"home or ownership changed during paint"
+                return
             end
-        elseif config.showHud and not bridge.is_open() then
-            view.hud(config,title,stock)
+            local ok,why=view.app(model)
+            if ok then
+                drawn,painted,paintIssue=model,time,nil
+                submitted=true
+            else
+                drawn,paintIssue=nil,why or "view declined"
+            end
         end
     end
     local function render()
-        local ok = pcall(paint)
-        if not ok then drawn=nil else lastFrame=time end
+        local ok,err = pcall(paint)
+        lastFrame=time
+        if not ok then drawn,paintIssue=nil,"paint error / "..tostring(err):sub(1,120) end
     end
     local registered=pcall(vise.ui.on_hud,render)
 
@@ -142,8 +156,6 @@ function M.new(game,rules,config,view,actions)
 
     function api.tick(now,p,zones,pos,active)
         time,visible=now,true
-        local _,rank=rules.rank(p)
-        title,stock=rank,p.stock
         if not vise.gameui.available() then api.close(); return false end
         register()
         if nativeTile then
@@ -154,23 +166,45 @@ function M.new(game,rules,config,view,actions)
         end
         if not launch and not claim then return bridge.is_open() end
         local state=bridge.screen_state()
-        if type(state)~="table" or not state.home_active or state.home_fill_active or state.native_overlay_busy then
+        if not bridge.is_open() then
+            if not submitted then report("dashboard closed before first frame / phone closed") end
             api.close()
+            return false
+        end
+        local reason
+        if type(state)~="table" then reason="no screen state"
+        elseif state.home_fill_active then reason="grid filling"
+        elseif not state.home_active then reason="home inactive"
+        elseif state.native_overlay_busy then reason="native overlay busy"
+        elseif state.overlay_token~=0 and state.overlay_token~=(claim or launch) then
+            reason="another overlay owns home"
+        end
+        if reason then
+            drawn=nil
+            if submitted or time>=deadline then unavailable(reason) end
             return true
         end
+        if not registered or not lastFrame or time-lastFrame>0.6 or not vise.ui.available() then
+            unavailable("HUD inactive")
+            return true
+        end
+        if claim and state.overlay_token~=claim then
+            if submitted then unavailable("overlay released");return true end
+            -- A grid refresh may clear the claim between selection and first paint.
+            launch,claim,drawn=claim,nil,nil
+        end
         if launch then
-            actions.log("dashboard tile selected")
-            if not registered or not lastFrame or time-lastFrame>0.6 or not vise.ui.available() or state.overlay_token~=0
-                or not bridge.overlay_set(launch,true,"Vice Streets") then
-                unavailable("overlay inactive or occupied")
-                return true
-            end
+            if time>=deadline then unavailable("ownership timed out");return true end
+            if not model then actions.log("dashboard tile selected / requesting overlay") end
+            local ok,why=bridge.overlay_set(launch,true,"Vice Streets")
+            if not ok then unavailable("claim refused / "..tostring(why));return true end
             claim,launch,touched,painted=launch,nil,time,time
             present(dashboard(p,zones,pos,active))
             return true
         end
-        if state.overlay_token~=claim or time-touched>60 then api.close(); return true end
-        if time-painted>0.6 or not vise.ui.available() then unavailable("no painted frame"); return true end
+        if time-touched>60 then api.close();return true end
+        if time-painted>0.6 then unavailable(paintIssue or "no painted frame");return true end
+        if submitted and not reportedFrame then report("dashboard first frame submitted"); reportedFrame=true end
         if pressed("BACKSPACE","B") then
             if panel and panel.back(p) then
                 touched,note,index=time,"",1

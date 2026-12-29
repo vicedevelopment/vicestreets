@@ -1,4 +1,4 @@
--- Vice Streets | offline VISE 0.9.10 / 1.2.1 | alpha.11
+-- Vice Streets | offline VISE 0.9.10 / 1.2.1 | alpha.12
 local rules = require("streets")
 local game = require("game_ui")
 local c = rules.config
@@ -315,7 +315,7 @@ vise.on_unload(function(reason)
     if reason~="shutdown" then ui.clearRings(); app.unload(); finish() end
 end)
 local mapRetry, warned = 0,false
-log("alpha.11 loaded / Connect notifications")
+log("alpha.12 loaded / Connect notifications")
 vise.on_tick(function(dt)
     time += dt
     if not vise.native.available() then connect.take(); app.hide(); finish(); return end
