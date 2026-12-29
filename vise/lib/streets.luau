@@ -6,7 +6,7 @@ M.config = {
     range = 3, requestDelay = 3,
     keys = {mark="F8", interact="E", stop="X", status="K", routes="J", dev="F7"},
     development = false, -- Enabled only in the local developer build.
-    allowMark = true, radius = 12, height = 4,
+    allowMark = true, radius = 45, height = 4, edge = 7, grace = 5,
     names = {"Palm Pier", "Orchid Row", "Solar Plaza", "Indigo Bay", "Crown Heights"},
     tiers = {"Rookie", "Local", "Regular", "Icon", "Legend"},
     badges = {"Mint", "Amber", "Coral", "Lilac", "Gold"},
@@ -46,6 +46,38 @@ function M.corner(zones, pos)
     return nil
 end
 
+function M.size()
+    return math.clamp(math.floor(c.radius),20,90)
+end
+
+-- Project old 12-unit circles onto the new size without touching storage.
+-- Adjacent automatic slots share the gap. A manual radius keeps its footprint.
+function M.layout(source)
+    local zones = {}
+    for i=1,#c.names do
+        local z = source[i]
+        if z then
+            zones[i] = table.clone(z)
+            if z.radius == 12 or z.autoRadius then
+                local size = M.size()
+                for j=1,#c.names do
+                    local other = source[j]
+                    if i ~= j and other then
+                        local d = math.sqrt((z.x-other.x)^2+(z.y-other.y)^2)
+                        local room = if other.radius == 12 or other.autoRadius then d/2 else d-other.radius
+                        size = math.min(size,math.ceil(room)-1)
+                    end
+                end
+                zones[i].radius = math.max(12,size)
+                zones[i].autoRadius = true
+            end
+        else
+            zones[i] = false
+        end
+    end
+    return zones
+end
+
 -- A cleared slot is false, not nil: the JSON array must retain every later tier.
 -- Dense alpha.1/.2 arrays are read unchanged. No write happens on load.
 function M.vacant(zones)
@@ -67,13 +99,14 @@ function M.edit(zones, index, pos, save)
         updated[index] = false
         if pos then
             for _,z in ipairs(updated) do
-                if z and (z.x-pos.x)^2+(z.y-pos.y)^2 <= (z.radius+c.radius)^2 then
+                if z and (z.x-pos.x)^2+(z.y-pos.y)^2 <= (z.radius+M.size())^2 then
                     return nil,"Too close to another corner"
                 end
             end
-            updated[index] = {x=pos.x,y=pos.y,z=pos.z,radius=c.radius}
+            updated[index] = {x=pos.x,y=pos.y,z=pos.z,radius=M.size(),autoRadius=true}
         end
     end
+    updated = M.layout(updated)
     if not save(updated) then return nil,"Corner save failed" end
     return updated,nil
 end
@@ -98,9 +131,41 @@ end
 function M.new(p, save, random)
     local api = {}
     local serial, ready, used = 0, 0, 0
-    local session, corner, offer
+    local session, corner, offer, outsideSince, nearEdge
     function api.stop()
         session, corner, offer = nil,nil,nil
+        outsideSince,nearEdge = nil,false
+    end
+    function api.zone() return corner end
+
+    -- A shift may survive a short excursion, but its ticket cannot.
+    function api.observe(zones,pos,now)
+        if not session then return "idle" end
+        local z = zones[corner]
+        if not z then api.stop(); return "ended" end
+        local margin = z.radius - math.sqrt((z.x-pos.x)^2+(z.y-pos.y)^2)
+        local vertical = math.abs(z.z-pos.z)-c.height
+        if outsideSince and now-outsideSince >= c.grace then
+            api.stop()
+            return "ended"
+        end
+        if margin < 0 or vertical > 0 then
+            offer = nil
+            if outsideSince then return "paused" end
+            outsideSince = now
+            return "outside",math.ceil(math.max(-margin,vertical))
+        end
+        if outsideSince then
+            outsideSince = nil
+            nearEdge = margin <= c.edge
+            return "returned"
+        end
+        if margin > c.edge+2 then nearEdge = false end
+        if not nearEdge and margin <= c.edge then
+            nearEdge = true
+            return "edge",math.floor(margin)
+        end
+        return "inside"
     end
     function api.active() return session ~= nil end
     function api.check(zone)
@@ -123,7 +188,7 @@ function M.new(p, save, random)
     end
     function api.cancel() offer = nil end
     function api.invite(zone, ped, mode, now)
-        if not api.check(zone) or not session or not ped or now < ready then return nil end
+        if outsideSince or not api.check(zone) or not session or not ped or now < ready then return nil end
         if mode ~= "npc" and mode ~= "player" then return nil end
         if not offer then
             serial += 1
@@ -132,7 +197,7 @@ function M.new(p, save, random)
         return table.clone(offer)
     end
     function api.resolve(zone, ped, ticket, now)
-        if not api.check(zone) or not session or not offer or not ticket
+        if outsideSince or not api.check(zone) or not session or not offer or not ticket
             or ticket.session ~= session or ticket.id ~= offer.id or ticket.mode ~= offer.mode
             or ticket.ped ~= ped or ped ~= offer.ped or now < ready
             or used >= c.limit or p.stock <= 0 then return nil end
