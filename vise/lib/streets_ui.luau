@@ -71,7 +71,7 @@ function M.new(game,phone,log)
 
     -- One named POI per unlocked slot. A radius blip is a second list entry
     -- on this host, so the circle is used for gameplay only.
-    function api.sync(now,open,zones,names)
+    function api.update()
         if not vise.gameui.available() then return end
         local current = vise.gameui.generation()
         if generation and generation ~= current then
@@ -80,6 +80,11 @@ function M.new(game,phone,log)
             row,sprite,style,category = nil,nil,nil,nil
         end
         generation = current
+        game.update()
+    end
+
+    function api.sync(now,open,zones,names)
+        if not vise.gameui.available() then return end
         local wanted = {}
         for _,i in ipairs(open) do wanted[i] = zones[i] end
         for i,pin in pairs(pins) do

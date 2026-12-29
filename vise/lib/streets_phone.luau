@@ -1,0 +1,150 @@
+-- A native home-screen tile with a VISE phone-sized overlay. No stock
+-- phone slots or Settings rows are reused. Back/close always releases it.
+local M = {}
+local function pressed(key,pad)
+    return vise.input.just_pressed(key) or vise.input.pad_just_pressed(pad)
+end
+
+function M.new(game,rules,config,view,actions)
+    local bridge = vise.gameui.phone
+    local api = {}
+    local tile,generation,launch,model,claim,drawn
+    local time,retry,touched,painted = 0,0,0,0
+    local index,note,visible = 1,"",false
+    local title,stock
+    local c = rules.config
+
+    function api.close()
+        local owned = claim or launch
+        launch,claim,drawn,model = nil,nil,nil,nil
+        index,note = 1,""
+        if owned then pcall(bridge.overlay_set,owned,false) end
+    end
+
+    local function unavailable()
+        api.close()
+        actions.status()
+    end
+
+    local function register()
+        local current = vise.gameui.generation()
+        if generation ~= current then
+            api.close()
+            generation,tile,retry = current,nil,0
+        end
+        if tile or time<retry then return end
+        retry = time+15
+        local id,reason = game.phone.app({
+            id="vicestreets",label="Vice Streets",icon_path="vicestreets/corner.png",
+            on_open=function(value)
+                if value==tile and not claim then launch=value end
+            end,
+        })
+        if id then
+            tile=id
+            actions.log("Vice Streets phone tile ready")
+        else
+            actions.log("phone tile declined / "..tostring(reason))
+        end
+    end
+
+    -- A successful paint must include the current selection before any
+    -- submit is accepted. Never process blind input if rendering stops.
+    local function paint()
+        if not visible then return end
+        if claim and model then
+            local state=bridge.screen_state()
+            if type(state)=="table" and state.home_active and state.overlay_token==claim
+                and not state.native_overlay_busy and view.app(model) then
+                drawn,painted=model,time
+            end
+        elseif config.showHud and not bridge.is_open() then
+            view.hud(config,title,stock)
+        end
+    end
+    local function render()
+        local ok = pcall(paint)
+        if not ok then drawn=nil end
+    end
+    local registered=pcall(vise.ui.on_hud,render)
+
+    function api.hide()
+        visible=false
+        api.close()
+    end
+
+    local function dashboard(p,zones,pos,active)
+        local tier,rank,left,target=rules.rank(p)
+        local floor=rules.threshold(c.required[tier])
+        local fraction=if target then (p.xp-floor)/(p.xp-floor+left) else 1
+        local rows={}
+        for _,id in ipairs(rules.unlocked(zones,p)) do
+            table.insert(rows,{title=c.names[id],detail=rules.distance(pos,zones[id]).." m",id=id})
+        end
+        if #rows==0 then table.insert(rows,{title="No areas marked",detail=c.keys.mark.." to mark"}) end
+        return {
+            shift=if active then "ON SHIFT" else "OFF SHIFT",rank=rank,
+            progress=if target then left.." XP to "..target else "Top rank",
+            level="LV "..rules.level(p),fraction=fraction,stock=p.stock.." "..c.item,
+            earnings="$"..p.credits.."   /   "..p.done.." complete",
+            heading="SET WAYPOINT",rows=rows,hint="Up / Down    Enter select    Backspace",
+            note=if note~="" then note else p.xp.." XP    /    "..p.refused.." declined",
+        }
+    end
+
+    local function present(page)
+        local rows=page.rows
+        index=math.clamp(index,1,#rows)
+        page.counter=index.." / "..#rows
+        rows[index].selected=true
+        local start=math.max(1,index-4)
+        page.rows={}
+        for i=start,math.min(start+4,#rows) do table.insert(page.rows,rows[i]) end
+        model=page
+    end
+
+    function api.tick(now,p,zones,pos,active)
+        time,visible=now,true
+        local _,rank=rules.rank(p)
+        title,stock=rank,p.stock
+        if not vise.gameui.available() then api.close(); return false end
+        register()
+        if not launch and not claim then return bridge.is_open() end
+        local state=bridge.screen_state()
+        if type(state)~="table" or not state.home_active or state.home_fill_active or state.native_overlay_busy then
+            api.close()
+            return true
+        end
+        if launch then
+            if not registered or not vise.ui.available() or state.overlay_token~=0
+                or not bridge.overlay_set(launch,true,"Vice Streets") then
+                unavailable()
+                return true
+            end
+            claim,launch,touched,painted=launch,nil,time,time
+            present(dashboard(p,zones,pos,active))
+            return true
+        end
+        if state.overlay_token~=claim or time-touched>60 then api.close(); return true end
+        if time-painted>0.6 or not vise.ui.available() then unavailable(); return true end
+        if pressed("BACKSPACE","B") then api.close(); return true end
+        if drawn~=model then return true end
+        local page=dashboard(p,zones,pos,active)
+        local up=pressed("UP","DPAD_UP")
+        if up or pressed("DOWN","DPAD_DOWN") then
+            local delta=if up then -1 else 1
+            index=(index+delta-1)%#page.rows+1
+            touched,note=time,""
+        elseif pressed("ENTER","A") then
+            touched=time
+            local row=page.rows[index]
+            if row and row.id then
+                note=if actions.route(row.id,pos) then "Waypoint set" else "Route unavailable"
+            end
+        end
+        present(dashboard(p,zones,pos,active))
+        return true
+    end
+    return api
+end
+return M

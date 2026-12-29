@@ -22,10 +22,19 @@ const source = [read(join(dir,'vicestreets.luau')),...readdirSync(join(dir,'lib'
   .filter(f=>f.endsWith('.luau')).map(f=>read(join(dir,'lib',f)))].join('\n')
 const members = new Set(Array.from(source.matchAll(/\bvise\.([\w.]+)(?=\(|,)/g),m=>m[1]))
 for(const member of members) {
-  const [group,name] = member.split('.')
-  const api = name ? types.match(new RegExp('    '+group+': (Vise\\w+Api),'))?.[1] : 'ViseApi'
-  const body = types.split('type '+api+' = {')[1]?.split('\n}')[0]
-  assert(body?.includes('    '+(name || group)+': ('), member)
+  let api = 'ViseApi'
+  const parts = member.split('.')
+  for (const [i,part] of parts.entries()) {
+    const body = types.split('type '+api+' = {')[1]?.split('\n}')[0]
+    if (i===parts.length-1) assert(body?.includes('    '+part+': ('), member)
+    else {
+      api = body?.match(new RegExp('    '+part+': (Vise\\w+Api),'))?.[1]
+      assert(api,member)
+    }
+  }
+}
+for(const [,method] of source.matchAll(/\bbridge\.(\w+)(?=\(|,)/g)){
+  assert(types.split('type ViseGameUiPhoneApi = {')[1].split('\n}')[0].includes('    '+method+': ('),method)
 }
 const calls = [...source.matchAll(/native\.call\("([^"]+)",\s*"([^"]+)"/g)]
 assert(calls.length && calls.length === source.split('vise.native.call(').length-1)
@@ -33,11 +42,12 @@ for (const [,name,sig] of calls) {
   assert(types.includes('"'+name+'"'),name)
   assert(examples.includes('"'+name+'", "'+sig+'"') || interaction.get(name)===sig, name+' signature')
 }
-const methods = new Set([...source.matchAll(/\b(game|map|map\.destination|phone)\.(\w+)(?=\(|,)/g)].map(m=>
-  ({game:'GameUI',map:'map',phone:'PhoneComms','map.destination':'destination'})[m[1]]+'.'+m[2]))
+const methods = new Set([...source.matchAll(/(?<!\.)\b(game|game\.phone|map|map\.destination|phone)\.(\w+)(?=\(|,)/g)].map(m=>
+  ({game:'GameUI','game.phone':'phone',map:'map',phone:'PhoneComms','map.destination':'destination'})[m[1]]+'.'+m[2]))
 for(const method of methods) assert(facade.includes('function '+method+'('),method)
 assert(methods.has('destination.set_coords') && methods.has('map.row') && methods.has('map.poi'))
 assert(methods.has('PhoneComms.contact') && methods.has('PhoneComms.send_sms'))
-assert(!/vise\.(subtitle|ui)\.|gameui\.(save_|page|notice)|game\.(menu|hint)|radius_blip|spawn_async|open_thread|_ADD_TEXT_MESSAGE|_SMS_CLEAR_THREAD/.test(source))
+assert(!/vise\.subtitle\.|gameui\.(save_|page|notice)|game\.(menu|hint)|radius_blip|spawn_async|open_thread|_ADD_TEXT_MESSAGE|_SMS_CLEAR_THREAD/.test(source))
+assert(methods.has("phone.app") && methods.has("GameUI.prompt_on"))
 assert(existsSync(join(dir,'vicestreets/corner.png')))
 console.log(members.size,'SDK members,',methods.size,'facade methods and',calls.length,'native signature pairs matched')

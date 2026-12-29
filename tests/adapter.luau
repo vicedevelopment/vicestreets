@@ -35,6 +35,17 @@ local function clone(value)
     return copy
 end
 local generation = 1
+local tile,paints,labels,overlay,hudReady,phoneOpen=nil,{},{},0,true,false
+local bridge={
+    is_open=function() return phoneOpen end,
+    screen_rect=function() return 0.775,0.445,0.175,0.485 end,
+    screen_state=function() return {home_active=phoneOpen,overlay_token=overlay} end,
+    overlay_set=function(token,on)
+        assert(token==99)
+        overlay=if on then token else 0
+        return true
+    end,
+}
 local vise={
     on_tick=function(f) table.insert(ticks,f) end,
     joaat=function(name) assert(name=="vicestreets_connect"); return 42 end,
@@ -47,7 +58,8 @@ local vise={
             store[k]=clone(v); writes+=1; return true
         end,
     },
-    input={just_pressed=function(k)
+    input={pad_just_pressed=function(k) return pressed=="pad_"..k end,just_pressed=function(k)
+        if overlay==99 then return pressed==k end
         if not table.find({"E","J","K","F7","F8","X"},k) then forbidden(k) end
         return pressed==k
     end},
@@ -81,7 +93,19 @@ local vise={
             forbidden(name)
         end,
     },
-    gameui={available=yes,generation=function() return generation end},
+    gameui={available=yes,generation=function() return generation end,phone=bridge},
+    ui={
+        available=function() return hudReady end,
+        viewport_size=function() return 1920,1080 end,
+        on_hud=function(f) table.insert(paints,f) end,
+        draw_rect=noop,draw_line=noop,
+        draw_text_px=function(x,y,text)
+            table.insert(labels,text)
+            return true
+        end,
+        push_clip_rect=function(x,y,w,h) assert(w<400 and h<600 and x>1300 and y>400) end,
+        pop_clip_rect=noop,
+    },
 }
 local icon="vicestreets/corner.png"
 local map={
@@ -97,6 +121,11 @@ local map={
     destination={set_coords=function(z) waypoint=clone(z);return true end},
 }
 local modules={game_ui={map=map,update=noop,close_all=function() pins={} end}}
+modules.game_ui.phone={app=function(options)
+    assert(options.id=="vicestreets" and options.label=="Vice Streets" and options.icon_path==icon)
+    tile=options
+    return 99
+end}
 function modules.game_ui.prompt_on(h,text,at,press)
     assert(h==ped and text=="Offer prism" and at[3]==1 and not prompt)
     if disabled then return nil,"no provider" end
@@ -122,9 +151,11 @@ local function step(k,dt)
     clock+=elapsed
     pressed=k
     for _,tick in ipairs(ticks) do tick(elapsed) end
+    labels={}
+    if hudReady then for _,paint in ipairs(paints) do paint() end end
     assert(#blocked==0,blocked[1])
     for _,line in ipairs(log) do
-        assert(not string.find(line,"failed:") and not string.find(line,"declined:") and not string.find(line,"map unavailable:"),line)
+        assert(not string.find(line,"failed:") and not string.find(line,"declined:") and not string.find(line,"map unavailable:") and not string.find(line,"phone unavailable:"),line)
     end
 end
 local function shows(s) assert(#sms>0 and string.find(sms[#sms],s,1,true),tostring(sms[#sms]).." expected "..s) end
@@ -245,7 +276,49 @@ end
 assert(modules.streets.level(store[key])>level)
 shows("XP")
 assert(waypoint.x==500)
+-- Launch the actual registered callback, draw its phone-only view,
+-- exercise navigation, then remove display support and verify release.
+assert(tile and table.find(labels,"Unknown"))
+step("X",4)
+local before=writes
+modules.streets_config.showHud=false
+step()
+assert(#labels==0)
+modules.streets_config.showHud=true
+phoneOpen=true
+tile.on_open(99)
+step("ENTER")
+assert(overlay==99 and table.find(labels,"Unknown area") and not table.find(labels,"Hustler area"))
+local _,_,left=modules.streets.rank(store[key])
+assert(table.find(labels,left.." XP to Hustler"))
+waypoint=nil
+step("E")
+assert(not waypoint and writes==before)
+step("pad_A")
+assert(waypoint.x==500 and table.find(labels,"Waypoint set"))
+step("pad_B")
+assert(overlay==0)
+hudReady=false
+tile.on_open(99)
+step(nil,4)
+assert(overlay==0 and writes==before)
+shows("Unknown")
+hudReady=true
+tile.on_open(99)
+step()
+phoneOpen=false
+step()
+assert(overlay==0 and writes==before)
+phoneOpen=true
+tile.on_open(99)
+step()
+hudReady=false
+step("ENTER")
+assert(overlay==0 and writes==before)
+hudReady=true
+phoneOpen=false
 pressed="unload"
 for _,f in ipairs(callbacks) do f("reload") end
 assert(#blocked==0,blocked[1])
 print("PASS: Connect SMS, throttle, nearest unlocked GPS, single pictogram POI, no modal controls, profile isolation, exchanges and grace")
+print("PASS: home tile, painted rank and route, back, close, HUD toggle, overlay loss")

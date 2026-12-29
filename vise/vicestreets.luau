@@ -63,6 +63,13 @@ end
 
 focus = require("streets_contact").new(game,rules,position,log)
 
+local function navigate(id,pos)
+    if not table.find(rules.unlocked(zones,stats),id) then return false end
+    if not ui.route(zones[id]) then notify("Waypoint unavailable","route"); return false end
+    notify("Waypoint: "..c.names[id].." / "..rules.distance(pos,zones[id]).." m","route")
+    return true
+end
+
 local function route(pos)
     local best,distance = nil,math.huge
     for _,i in ipairs(rules.unlocked(zones,stats)) do
@@ -71,10 +78,16 @@ local function route(pos)
         if squared < distance then best,distance = i,squared end
     end
     if not best then notify("No unlocked corner marked","route"); return end
-    if ui.route(zones[best]) then
-        notify("Waypoint: "..c.names[best].." / "..rules.distance(pos,zones[best]).." m","route")
-    else notify("Waypoint unavailable","route") end
+    navigate(best,pos)
 end
+
+local function status()
+    notify((if stats ~= saved then "TEST " else "")..rules.progress(stats).." / "..stats.stock.." "..c.item.." / $"..stats.credits,"status")
+end
+
+local app = require("streets_phone").new(game,rules,require("streets_config"),require("streets_view"),{
+    route=navigate,status=status,log=log,
+})
 
 local function outside()
     if c.allowMark and rules.vacant(zones) then return keys.mark.." Mark a corner / "..keys.routes.." Nearest" end
@@ -82,17 +95,25 @@ local function outside()
     return "No unlocked corners assigned"
 end
 
+local phoneWarning=false
 local function update()
-    if vise.gameui.available() then game.update() end
+    if vise.gameui.available() then ui.update() end
     local player = vise.native.call("PLAYER::PLAYER_PED_ID","->h")
     local pos = position(player)
     if player ~= actor or not pos then
+        app.hide()
         finish()
     end
     actor = player
     if not pos then return end
     local id = rules.corner(zones,pos)
-    if shift.active() and vise.input.just_pressed(keys.stop) then
+    local ok,inPhone = pcall(app.tick,time,stats,zones,pos,shift.active())
+    if not ok then
+        app.hide()
+        if not phoneWarning then log("phone unavailable: "..tostring(inPhone)); phoneWarning=true end
+        inPhone=false
+    end
+    if not inPhone and shift.active() and vise.input.just_pressed(keys.stop) then
         finish()
         notify("Shift ended","shift")
         return
@@ -107,7 +128,7 @@ local function update()
         clearContact()
         if boundary == "outside" then
             notify("Outside by "..meters.." m. Return to keep your shift.","border")
-        elseif vise.input.just_pressed(keys.interact) then
+        elseif not inPhone and vise.input.just_pressed(keys.interact) then
             notify("Return to the corner to continue","border")
         end
     elseif boundary == "returned" then
@@ -115,15 +136,13 @@ local function update()
     elseif boundary == "edge" then
         notify("Near the border / "..meters.." m to the edge","border")
     end
+    if inPhone then clearContact(); return end
     if dev and vise.input.just_pressed(keys.dev) then
         notify(dev.inspect(rules,zones,pos,id,stats~=saved),"inspect")
         return
     end
     if vise.input.just_pressed(keys.routes) then route(pos); return end
-    if vise.input.just_pressed(keys.status) then
-        notify((if stats ~= saved then "TEST " else "")..rules.progress(stats).." / "..stats.stock.." "..c.item.." / $"..stats.credits,"status")
-        return
-    end
+    if vise.input.just_pressed(keys.status) then status(); return end
     if paused then return end
     local eligible = shift.check(id)
     if vise.input.just_pressed(keys.mark) then
@@ -190,14 +209,15 @@ local function update()
 end
 
 
-vise.on_unload(finish)
+vise.on_unload(function() app.hide(); finish() end)
 local mapRetry, warned = 0,false
 log("alpha.6 loaded / Connect notifications")
 vise.on_tick(function(dt)
     time += dt
-    if not vise.native.available() then finish(); return end
+    if not vise.native.available() then app.hide(); finish(); return end
     local ok,err = pcall(update)
     if not ok then
+        app.hide()
         finish()
         if not warned then log("update failed: "..tostring(err)); warned = true end
         return
