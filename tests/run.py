@@ -1,0 +1,32 @@
+"""Compile and exercise the packaged Luau with a deterministic VISE boundary."""
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+root = Path(__file__).resolve().parents[1]
+tools = Path(sys.argv[1]).resolve()
+def run(program,*args):
+    subprocess.run([str(tools/program),*args],cwd=root,check=True)
+
+scripts = Path(sys.argv[2]).resolve() if len(sys.argv)>2 else root/'vise'
+entry = scripts/'vicestreets.luau'
+libs = sorted((scripts/'lib').glob('*.luau'))
+run('luau-compile','--null',entry,*libs)
+run('luau','tests/corners.luau')
+# The CLI requires relative imports. Give the unmodified entry point a
+# script-local module registry just like the VISE scripts/lib loader.
+def read(path):
+    return path.read_text(encoding='utf-8-sig')
+modules = ''.join(f'modules["{f.stem}"] = (function()\n{read(f)}\nend)()\n' for f in libs)
+suite = read(root/'tests/adapter.luau')
+assert suite.count('-- LOAD ENTRY') == 1
+with TemporaryDirectory() as tmp:
+    file = Path(tmp)/'adapter.luau'
+    file.write_text(suite.replace('-- LOAD ENTRY',modules+'\ndo\n'+read(entry)+'\nend'), encoding='utf8')
+    run('luau',file)
+    if 'development = false,' in modules:
+        # Exercise the developer variant without changing the working tree.
+        dev = file.read_text(encoding='utf8').replace('development = false,','development = true,',1)
+        file.write_text(dev,encoding='utf8')
+        run('luau',file)
