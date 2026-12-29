@@ -33,7 +33,7 @@ local vise={
     gameui={
         available=yes,generation=function() return 1 end,
         status=function() return "phone_app_events=ready" end,
-        picture_load=function(path) assert(path=="vicestreets/corner.png");return "1234" end,
+        picture_load=function(path) assert(path=="vicestreets/phone.png");return "1234" end,
         notice=unused,cancel=unused,hud=unused,group=unused,group_poll=unused,group_close=unused,
         page=unused,page_poll=unused,page_close=unused,phone=bridge,pause=stub,settings=stub,
         radio={station_add=unused,station_remove=unused,tile_set=unused},
@@ -81,9 +81,10 @@ local actions={log=print,status=unused,route=unused}
 local app=registry.streets_phone.new(game,rules,{},view,actions)
 local p=rules.profile(nil)
 app.tick(1,p,{},nil,false)
+paint()
 opened=true
 game.update()
-app.tick(2,p,{},nil,false)
+app.tick(1.1,p,{},nil,false)
 paint()
 assert(token==27 and drawn=="Unknown")
 app.hide()

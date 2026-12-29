@@ -57,7 +57,7 @@ with TemporaryDirectory() as tmp:
             if sha256(source).hexdigest()!=digest:
                 raise ValueError(f'expected VISE v0.9.10 {name}.luau')
             sources[name]=source.decode('utf8')
-        for name in ('streets','streets_contact','streets_phone'):
+        for name in ('streets','streets_contact','streets_launcher','streets_phone'):
             sources[name]=read(scripts/'lib'/f'{name}.luau')
         code=''.join(f'registry["{name}"] = (function()\n{source}\nend)()\n' for name,source in sources.items())
         file.write_text(read(root/'tests/vise.luau').replace('-- INSERT SDK',code),encoding='utf8')

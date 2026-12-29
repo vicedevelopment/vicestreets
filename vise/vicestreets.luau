@@ -138,18 +138,6 @@ local function applyChange(action,value)
     return true
 end
 
-local config=require("streets_config")
-local app = require("streets_phone").new(game,rules,config,require("streets_view"),{
-    route=navigate,status=status,log=log,
-    panel=if dev then dev.panel(rules,config,applyChange) else nil,
-})
-
-local function outside()
-    if c.allowMark and rules.vacant(zones) then return keys.mark.." Mark a corner / "..keys.routes.." Nearest" end
-    if #rules.unlocked(zones,stats)>0 then return keys.routes.." Route to nearest corner" end
-    return "No unlocked corners assigned"
-end
-
 local function start(id)
     if shift.active() then status(); return end
     if not id then notify("Outside an area. Choose Nearest GPS in Connect."); return end
@@ -161,6 +149,31 @@ local function start(id)
         notify("Shift started / "..zones[id].radius.." m / Close phone. Focus a pedestrian within "..c.range.." m.","shift")
     else notify("Shift unavailable") end
 end
+
+local function openMessages()
+    replying=true
+    status()
+    replying=false
+end
+
+local config=require("streets_config")
+local app = require("streets_phone").new(game,rules,config,require("streets_view"),{
+    route=navigate,log=log,openMessages=openMessages,
+    fallback=function() notify("Open WhatUp > Connect for status, GPS and shifts.","phone") end,
+    shift=function(pos,active)
+        if active then finish(); notify("Shift ended","shift"); return "Shift ended" end
+        start(rules.corner(zones,pos))
+        return if shift.active() then "Shift started" else "Check Connect for eligibility"
+    end,
+    panel=if dev then dev.panel(rules,config,applyChange) else nil,
+})
+
+local function outside()
+    if c.allowMark and rules.vacant(zones) then return keys.mark.." Mark a corner / "..keys.routes.." Nearest" end
+    if #rules.unlocked(zones,stats)>0 then return keys.routes.." Route to nearest corner" end
+    return "No unlocked corners assigned"
+end
+
 
 local function handleReply(action,pos,id)
     if action=="start" then start(id)
@@ -299,7 +312,9 @@ local function update()
 end
 
 
-vise.on_unload(function() app.hide(); finish() end)
+vise.on_unload(function(reason)
+    if reason~="shutdown" then app.unload(); finish() end
+end)
 local mapRetry, warned = 0,false
 log("alpha.7 loaded / Connect notifications")
 vise.on_tick(function(dt)

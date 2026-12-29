@@ -84,6 +84,11 @@ local vise={
         handle_valid=function(h) return h==player or h==ped end,
         call=function(name,signature,...)
             local args={...}
+            if name=="VISE::_GET_TEXT_LABEL" then
+                assert(args[1]==770 and args[3]==512)
+                buffer.writestring(args[2],0,"WhatUp")
+                return 6
+            end
             if name=="PLAYER::PLAYER_PED_ID" then return player end
             if name=="ENTITY::DOES_ENTITY_EXIST" then return args[1]==player or candidate end
             if name=="ENTITY::IS_ENTITY_DEAD" then return args[1]==ped and invalid=="dead" end
@@ -152,7 +157,7 @@ local map={
 }
 local modules={game_ui={map=map,update=noop,close_all=function() pins={} end}}
 modules.game_ui.phone={app=function(options)
-    assert(options.id=="vicestreets" and options.label=="Vice Streets" and options.icon_path==icon)
+    assert(options.id=="vicestreets" and options.label=="Vice Streets" and options.icon_path=="vicestreets/phone.png")
     tile=options
     return 99
 end}
@@ -362,13 +367,20 @@ step("E")
 assert(not waypoint and writes==before)
 step("pad_A")
 assert(waypoint.x==500 and table.find(labels,"Waypoint set"))
+step("DOWN")
+step("ENTER")
+assert(table.find(labels,"Shift started"))
+step()
+assert(table.find(labels,"End shift"))
+step("ENTER")
+assert(table.find(labels,"Shift ended"))
 step("pad_B")
 assert(overlay==0)
 hudReady=false
 tile.on_open(99)
 step(nil,4)
 assert(overlay==0 and writes==before)
-shows("Unknown")
+shows("WhatUp > Connect")
 hudReady=true
 tile.on_open(99)
 step()
@@ -502,6 +514,44 @@ if access then
 end
 assert(#store[historyKey]<=12)
 print("PASS: native contact, silent history replay, reply dispatch, guarded start and stop, nearest route")
+-- Frame-generation case: no HUD callbacks, no app overlay. Register only
+-- an unlocked, positively identified Messages tile and reuse its own UI.
+phoneOpen=true
+hudReady=false
+generation+=1
+local added,poll,removed,released=0,false,0,0
+local grid={{tile_id=3,display_name="Photos"},{tile_id=4,label_hash=770}}
+bridge.unlocked_apps=function() return grid end
+vise.gameui.picture_load=function(path) assert(path=="vicestreets/phone.png");return "501" end
+vise.gameui.picture_release=function(id) assert(id=="501");released+=1 end
+bridge.app_add=function(id,name,iconKey,target)
+    assert(id=="vicestreets" and name=="Vice Streets" and target==4 and iconKey=="501")
+    added+=1
+    return 75
+end
+bridge.app_remove=function(id) assert(id==75);removed+=1 end
+bridge.app_poll=function(id) assert(id==75);if poll then poll=false;return id end;return false end
+step()
+assert(added==1 and overlay==0)
+local old=#thread
+poll=true
+step()
+assert(#thread==old+1 and overlay==0 and string.find(thread[#thread].text,"Off shift",1,true))
+poll=true
+step()
+assert(#thread==old+1)
+generation+=1
+grid[2].locked=true
+step()
+step(nil,2)
+assert(added==1 and removed==1 and released==1)
+generation+=1
+grid[2].locked=false
+table.insert(grid,{custom=true,tile_id=4})
+step()
+step(nil,2)
+assert(added==1 and overlay==0)
+print("PASS: localized Messages shortcut, missing HUD, one launch, locked or occupied tile, release")
 pressed="unload"
 for _,f in ipairs(callbacks) do f("reload") end
 assert(#blocked==0,blocked[1])

@@ -1,5 +1,5 @@
--- A native home-screen tile with a VISE phone-sized overlay. No stock
--- phone slots or Settings rows are reused. Back/close always releases it.
+-- Prefer the stock handset's Messages surface. The optional phone-sized
+-- dashboard needs working HUD frames. Never accept input on a hidden page.
 local M = {}
 local function pressed(key,pad)
     return vise.input.just_pressed(key) or vise.input.pad_just_pressed(pad)
@@ -9,6 +9,8 @@ function M.new(game,rules,config,view,actions)
     local panel = actions.panel
     local bridge = vise.gameui.phone
     local api = {}
+    local shortcut = require("streets_launcher").new(actions.log)
+    local nativeTile,lastFrame,reported,firstTick
     local tile,generation,launch,model,claim,drawn
     local time,retry,touched,painted = 0,0,0,0
     local index,note,visible = 1,"",false
@@ -23,28 +25,43 @@ function M.new(game,rules,config,view,actions)
         if owned then pcall(bridge.overlay_set,owned,false) end
     end
 
-    local function unavailable()
+    local function unavailable(reason)
         api.close()
-        actions.status()
+        actions.log("dashboard unavailable / "..reason)
+        actions.fallback()
     end
 
     local function register()
         local current = vise.gameui.generation()
         if generation ~= current then
             api.close()
+            shortcut.clear()
+            nativeTile,firstTick,reported=nil,time,nil
             generation,tile,retry = current,nil,0
         end
+        if not reported and time-firstTick>3 then
+            reported=true
+            actions.log(if lastFrame and time-lastFrame<0.6 then "HUD frames received" else "no recent HUD frames / use Connect")
+        end
         if tile or time<retry then return end
+        if nativeTile==nil then
+            if config.preferDashboard and lastFrame and time-lastFrame<0.6 and vise.ui.available() then
+                nativeTile=false
+            else
+                nativeTile=shortcut.ready(time)
+            end
+        end
+        if nativeTile~=false then return end
         retry = time+15
         local id,reason = game.phone.app({
-            id="vicestreets",label="Vice Streets",icon_path="vicestreets/corner.png",
+            id="vicestreets",label="Vice Streets",icon_path="vicestreets/phone.png",
             on_open=function(value)
                 if value==tile and not claim then launch=value end
             end,
         })
         if id then
             tile=id
-            actions.log("Vice Streets phone tile ready")
+            actions.log("dashboard tile registered")
         else
             actions.log("phone tile declined / "..tostring(reason))
         end
@@ -66,13 +83,18 @@ function M.new(game,rules,config,view,actions)
     end
     local function render()
         local ok = pcall(paint)
-        if not ok then drawn=nil end
+        if not ok then drawn=nil else lastFrame=time end
     end
     local registered=pcall(vise.ui.on_hud,render)
 
     function api.hide()
         visible=false
         api.close()
+    end
+
+    function api.unload()
+        api.hide()
+        shortcut.clear()
     end
 
     local function dashboard(p,zones,pos,active)
@@ -84,12 +106,13 @@ function M.new(game,rules,config,view,actions)
             table.insert(rows,{title=c.names[id],detail=rules.distance(pos,zones[id]).." m",id=id})
         end
         if #rows==0 then table.insert(rows,{title="No areas marked",detail=c.keys.mark.." to mark"}) end
+        table.insert(rows,{title=if active then "End shift" else "Start shift",detail="Shift",shift=true})
         local page = {
             shift=if active then "ON SHIFT" else "OFF SHIFT",rank=rank,
             progress=if target then left.." XP to "..target else "Top rank",
             level="LV "..rules.level(p),fraction=fraction,stock=p.stock.." "..c.item,
             earnings="$"..p.credits.."   /   "..p.done.." complete",
-            heading="SET WAYPOINT",rows=rows,hint="Up / Down    Enter select    Backspace",
+            heading="AREAS & SHIFT",rows=rows,hint="Up / Down    Enter select    Backspace",
             note=if note~="" then note else p.xp.." XP    /    "..p.refused.." declined",
         }
         if panel then panel.decorate(page,p,zones) end
@@ -113,6 +136,12 @@ function M.new(game,rules,config,view,actions)
         title,stock=rank,p.stock
         if not vise.gameui.available() then api.close(); return false end
         register()
+        if nativeTile then
+            local opened=shortcut.poll(now)
+            if opened==nil then nativeTile=nil
+            elseif opened then actions.openMessages() end
+            return opened==true or bridge.is_open()
+        end
         if not launch and not claim then return bridge.is_open() end
         local state=bridge.screen_state()
         if type(state)~="table" or not state.home_active or state.home_fill_active or state.native_overlay_busy then
@@ -120,9 +149,10 @@ function M.new(game,rules,config,view,actions)
             return true
         end
         if launch then
-            if not registered or not vise.ui.available() or state.overlay_token~=0
+            actions.log("dashboard tile selected")
+            if not registered or not lastFrame or time-lastFrame>0.6 or not vise.ui.available() or state.overlay_token~=0
                 or not bridge.overlay_set(launch,true,"Vice Streets") then
-                unavailable()
+                unavailable("overlay inactive or occupied")
                 return true
             end
             claim,launch,touched,painted=launch,nil,time,time
@@ -130,7 +160,7 @@ function M.new(game,rules,config,view,actions)
             return true
         end
         if state.overlay_token~=claim or time-touched>60 then api.close(); return true end
-        if time-painted>0.6 or not vise.ui.available() then unavailable(); return true end
+        if time-painted>0.6 or not vise.ui.available() then unavailable("no painted frame"); return true end
         if pressed("BACKSPACE","B") then
             if panel and panel.back(p) then
                 touched,note,index=time,"",1
@@ -152,7 +182,9 @@ function M.new(game,rules,config,view,actions)
         elseif submit then
             touched=time
             local row=page.rows[index]
-            if row and row.id then
+            if row and row.shift then
+                note=actions.shift(pos,active)
+            elseif row and row.id then
                 note=if actions.route(row.id,pos) then "Waypoint set" else "Route unavailable"
             end
         end

@@ -15,6 +15,7 @@ function M.new(game,connect,log)
         for i=#messages,1,-1 do
             if messages[i].topic == topic then table.remove(messages,i) end
         end
+        if topic=="phone" then messages={} end
         if #messages == 3 then table.remove(messages,1) end
         table.insert(messages,{body=body,topic=topic,at=now})
     end

@@ -14,6 +14,8 @@ const examples = ['scripts/lib/npc_director.luau','scripts/lib/phone_comms.luau'
 // VISE v0.9.10 documents additional native signatures under docs/re-deep/
 // ambient-speech-1.0.2.1.md and docs/re-shards/sweep-ped-entity-player-1.0.2.1.md.
 const interaction = new Map([
+  // v0.9.10 docs/luau-cookbook.md, localized stock label lookup.
+  ['VISE::_GET_TEXT_LABEL','u32,buf,i32->i32'],
   ['PLAYER::GET_PLAYER_INTERACTION_TARGET_ENTITY','i32,buf,b,b->b'],
   ['ENTITY::IS_ENTITY_A_PED','h->b'], ['PED::IS_PED_A_PLAYER','h->b'], ['PED::IS_PED_HUMAN','h->b']
 ])
@@ -49,5 +51,5 @@ assert(methods.has('destination.set_coords') && methods.has('map.row') && method
 assert(methods.has('PhoneComms.contact') && methods.has('PhoneComms.send_sms'))
 assert(!/vise\.subtitle\.|gameui\.(save_|page|notice)|game\.(menu|hint)|radius_blip|spawn_async|open_thread|_ADD_TEXT_MESSAGE|_SMS_CLEAR_THREAD/.test(source))
 assert(methods.has("phone.app") && methods.has("GameUI.prompt_on"))
-assert(existsSync(join(dir,'vicestreets/corner.png')))
+for (const icon of ['corner','phone']) assert(existsSync(join(dir,'vicestreets',icon+'.png')))
 console.log(members.size,'SDK members,',methods.size,'facade methods and',calls.length,'native signature pairs matched')
