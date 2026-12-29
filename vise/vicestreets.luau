@@ -1,4 +1,4 @@
--- Vice Streets | offline VISE 0.9.10 | alpha.11
+-- Vice Streets | offline VISE 0.9.10 / 1.2.1 | alpha.11
 local rules = require("streets")
 local game = require("game_ui")
 local c = rules.config

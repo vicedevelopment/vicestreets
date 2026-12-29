@@ -19,13 +19,16 @@ run('luau','tests/corners.luau')
 def read(path):
     return path.read_text(encoding='utf-8-sig')
 modules = ''.join(f'modules["{f.stem}"] = (function()\n{read(f)}\nend)()\n' for f in libs)
-# Optionally exercise the published 0.9.10 PhoneComms helper itself.
+# Optionally exercise the published 0.9.10 or 1.2.1 PhoneComms helper itself.
 # The helper is supplied locally by the tester, never distributed with the mod.
 if len(sys.argv)>3:
     from hashlib import sha256
     helper = (Path(sys.argv[3])/'scripts/lib/phone_comms.luau').read_bytes().replace(b'\r\n',b'\n')
-    if sha256(helper).hexdigest()!='843f04a13a14cce2f59d864b6f6c7dfc2521ad511a81316375e1858bf880796b':
-        raise ValueError('expected VISE v0.9.10 phone_comms.luau')
+    if sha256(helper).hexdigest() not in {
+        '843f04a13a14cce2f59d864b6f6c7dfc2521ad511a81316375e1858bf880796b',
+        '26d9898e08c9e30b056e9644c61b832889c0a9945ea0b4e3420c76b937f1cd5a',
+    }:
+        raise ValueError('expected VISE v0.9.10 or v1.2.1 phone_comms.luau')
     modules='modules.phone_comms = (function()\n'+helper.decode('utf8')+'\nend)()\n'+modules
 suite = read(root/'tests/adapter.luau')
 assert suite.count('-- LOAD ENTRY') == 1
@@ -55,7 +58,7 @@ with TemporaryDirectory() as tmp:
         for name,digest in hashes.items():
             source=(Path(sys.argv[3])/'scripts/lib'/f'{name}.luau').read_bytes().replace(b'\r\n',b'\n')
             if sha256(source).hexdigest()!=digest:
-                raise ValueError(f'expected VISE v0.9.10 {name}.luau')
+                raise ValueError(f'expected VISE v0.9.10 or v1.2.1 {name}.luau')
             sources[name]=source.decode('utf8')
         for name in ('streets','streets_contact','streets_launcher','streets_phone'):
             sources[name]=read(scripts/'lib'/f'{name}.luau')
