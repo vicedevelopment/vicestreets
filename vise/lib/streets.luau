@@ -7,12 +7,13 @@ M.config = {
     keys = {mark="F8", interact="E", stop="X", status="K", routes="J", dev="F7"},
     development = false, -- Enabled only in the local developer build.
     allowMark = true, radius = 45, height = 4, edge = 7, grace = 5,
-    names = {"Palm Pier", "Orchid Row", "Solar Plaza", "Indigo Bay", "Crown Heights"},
+    names = {},
     tiers = {"Rookie", "Local", "Regular", "Icon", "Legend"},
     badges = {"Mint", "Amber", "Coral", "Lilac", "Gold"},
     required = {1,5,9,13,17},
 }
 local c = M.config
+for i,level in ipairs(c.required) do c.names[i] = "Level "..level.." area" end
 
 function M.threshold(level)
     return (level-1)*(50+5*(level-2))

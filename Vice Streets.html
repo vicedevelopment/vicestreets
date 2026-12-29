@@ -26,7 +26,7 @@ dialog{color:inherit;background:#1b162b;border:4px solid #453853;border-radius:3
   thresholds:Array.from({length:20},(_,i)=>50*i+5*i*(i-1)),
   tiers:['Rookie','Local','Regular','Icon','Legend'],
   badges:['Mint','Amber','Coral','Lilac','Gold'],
-  zones:['Palm Pier','Orchid Row','Solar Plaza','Indigo Bay','Crown Heights']
+  zones:[1,5,9,13,17].map(level=>'Level '+level+' area')
     .map((name,i)=>({name,left:i*640+200,right:i*640+440,tier:i}))
 }
                                                                                      
