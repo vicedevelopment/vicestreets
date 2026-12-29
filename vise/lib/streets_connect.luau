@@ -86,7 +86,10 @@ function M.new(phone,log,key,menu)
         return id
     end
 
+    local lastStatus
     function api.deliver(body,silent)
+        if silent and not pending and allowed.status and body==lastStatus then return true end
+        lastStatus=if silent and string.find(body," XP to ",1,true) then body else nil
         if not send(body,silent) then return false end
         if ready and key then
             remember("contact",body)
