@@ -5,7 +5,7 @@ M.config = {
     refusal = 0.24, signal = 0.08, cooldown = 1.4, limit = 8,
     range = 3, requestDelay = 3,
     keys = {mark="F8", interact="E", stop="X", status="K", routes="J", dev="F7"},
-    development = true, -- Private alpha only. Disable to remove the editor and test controls.
+    development = false, -- Enabled only in the local developer build.
     allowMark = true, radius = 12, height = 4,
     names = {"Palm Pier", "Orchid Row", "Solar Plaza", "Indigo Bay", "Crown Heights"},
     tiers = {"Rookie", "Local", "Regular", "Icon", "Legend"},
