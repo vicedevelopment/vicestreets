@@ -1,4 +1,4 @@
--- Vice Streets | offline VISE 0.9.10 | alpha.5
+-- Vice Streets | offline VISE 0.9.10 | alpha.6
 local rules = require("streets")
 local game = require("game_ui")
 local c = rules.config
@@ -10,8 +10,10 @@ local key = "profile_"..c.profile.."_"..c.item
 local saved = rules.profile(vise.storage.get(key))
 local dev = if c.development then require("streets_dev") else nil
 local stats = if dev then dev.profile(rules,saved) else saved
-local zones = rules.layout(vise.storage.get("corners") or {})
-local time, nextContact, scanAt, probe = 0,0,0,0
+local cornerKey = if c.profile == "slot1" then "corners" else "corners_"..c.profile
+local zones = rules.layout(vise.storage.get(cornerKey) or {})
+local time, nextContact = 0,0
+local focus
 local actor,contact,since,ticket
 local shift = rules.new(stats,function(value)
     if stats ~= saved then return true end
@@ -23,10 +25,16 @@ local function notify(s,topic)
     ui.notice(s,time,topic)
 end
 
-local function finish()
-    shift.stop()
+local function clearContact()
+    focus.clear()
+    shift.cancel()
     contact,since,ticket = nil,nil,nil
     ui.discard("contact")
+end
+
+local function finish()
+    shift.stop()
+    clearContact()
     ui.discard("border")
     ui.discard("shift")
 end
@@ -34,7 +42,7 @@ end
 local function mark(index,pos)
     local updated,err = rules.edit(zones,index,pos,function(value)
         if stats ~= saved then return true end
-        return vise.storage.set("corners",value)
+        return vise.storage.set(cornerKey,value)
     end)
     if not updated then notify(err); return end
     zones = updated
@@ -53,23 +61,7 @@ local function position(ped)
     return {x=x,y=y,z=z}
 end
 
--- Offset the query so the player is outside its search radius.
--- Rotate through eight overlapping search circles, then recheck distance.
-local function nearby(pos,id)
-    local out = buffer.create(16)
-    local angle = probe * math.pi/4
-    probe = (probe+3)%8
-    local r = c.range*0.62
-    local found = vise.native.call("PED::GET_CLOSEST_PED","v3,f32,b,b,buf,b,b,b,b->b",
-        pos.x+r*math.cos(angle),pos.y+r*math.sin(angle),pos.z,
-        r*0.98,true,true,out,false,false,false,false)
-    if not found then return nil end
-    local candidate = buffer.readstring(out,0,16)
-    if candidate == actor then return nil end
-    local at = position(candidate)
-    if at and rules.corner(zones,at) == id and rules.near(pos,at) then return candidate end
-    return nil
-end
+focus = require("streets_contact").new(game,rules,position,log)
 
 local function route(pos)
     local best,distance = nil,math.huge
@@ -91,6 +83,7 @@ local function outside()
 end
 
 local function update()
+    if vise.gameui.available() then game.update() end
     local player = vise.native.call("PLAYER::PLAYER_PED_ID","->h")
     local pos = position(player)
     if player ~= actor or not pos then
@@ -111,8 +104,7 @@ local function update()
         notify("Shift over / outside the corner","shift")
         return
     elseif paused then
-        contact, since, ticket = nil,nil,nil
-        ui.discard("contact")
+        clearContact()
         if boundary == "outside" then
             notify("Outside by "..meters.." m. Return to keep your shift.","border")
         elseif vise.input.just_pressed(keys.interact) then
@@ -129,9 +121,7 @@ local function update()
     end
     if vise.input.just_pressed(keys.routes) then route(pos); return end
     if vise.input.just_pressed(keys.status) then
-        local level = rules.level(stats)
-        local xp = if level == 20 then "MAX" else stats.xp.."/"..rules.threshold(level+1).." XP"
-        notify((if stats ~= saved then "TEST " else "").."LV "..level.."   "..xp.."   "..stats.stock.." "..c.item.."   $"..stats.credits,"status")
+        notify((if stats ~= saved then "TEST " else "")..rules.progress(stats).." / "..stats.stock.." "..c.item.." / $"..stats.credits,"status")
         return
     end
     if paused then return end
@@ -140,7 +130,7 @@ local function update()
         if shift.active() then notify(keys.stop.." End shift before marking"); return end
         if not c.allowMark then notify("Marking disabled"); return end
         if id then
-            notify(c.names[id].." / "..zones[id].radius.." m"..(if eligible then " / "..keys.interact.." Start" else " / Level "..c.required[id].." required"))
+            notify(c.names[id].." / "..zones[id].radius.." m"..(if eligible then " / "..keys.interact.." Start" else " / "..c.tiers[id].." required"))
             return
         end
         local index = rules.vacant(zones)
@@ -154,7 +144,7 @@ local function update()
         return
     end
     if not eligible then
-        if interact then notify(c.names[id].." / Level "..c.required[id].." required") end
+        if interact then notify(c.names[id].." / "..c.tiers[id].." required") end
         return
     end
     if not shift.active() then
@@ -162,57 +152,47 @@ local function update()
             if stats.stock == 0 then
                 notify(if shift.refill(id) then "Stock restored" else "Refill failed")
             elseif shift.start(id) then
-                notify("Shift started / "..zones[id].radius.." m / "..keys.interact.." near a pedestrian / "..keys.stop.." End","shift")
+                notify("Shift started / "..zones[id].radius.." m / Focus a pedestrian / "..keys.stop.." End","shift")
             end
         end
         return
     end
-    local npc = contact and position(contact)
-    if not npc or rules.corner(zones,npc) ~= id or not rules.near(pos,npc) then
-        if contact then
-            shift.cancel()
-            ui.discard("contact")
-            contact, since, ticket = nil,nil,nil
-        end
-        if time >= scanAt and time >= nextContact then
-            scanAt = time+0.12
-            contact = nearby(pos,id)
-        end
-        if not contact then
-            if interact and time >= nextContact then
-                notify("No contact within "..c.range.." m. Try a pedestrian on foot.","contact")
-            end
-            return
-        end
-        vise.log("Vice Streets: nearby contact found")
+    if time < nextContact then return end
+    local ped = focus.current(actor,pos,zones,id)
+    if ped ~= contact then
+        clearContact()
+        contact,since = ped,time
     end
-    since = since or time
-    if not ticket and time-since >= c.requestDelay then
-        ticket = shift.invite(id,contact,"npc",time)
-        if ticket and not interact then notify("Someone nearby is asking / "..keys.interact.." Accept","contact") end
+    if not ped then
+        if interact then notify("Focus a pedestrian within "..c.range.." m.","contact") end
+        return
     end
-    if not interact then return end
-    ticket = ticket or shift.invite(id,contact,"player",time)
-    local level = rules.level(stats)
-    local result = shift.resolve(id,contact,ticket,time)
+    local picked = focus.pick(ped,interact)
+    if not picked then
+        if not ticket and time-since >= c.requestDelay then
+            ticket = shift.invite(id,ped,"npc",time)
+            if ticket then focus.request() end
+        end
+        return
+    end
+    ticket = ticket or shift.invite(id,ped,"player",time)
+    local previous = rules.rank(stats)
+    local result = shift.resolve(id,ped,ticket,time)
+    clearContact()
     if not result then notify("Request expired"); return end
-    ui.discard("contact")
-    local current = rules.level(stats)
-    if current > level then
-        result ..= " / Level "..current
-        for i,needed in ipairs(c.required) do
-            if level < needed and current >= needed then result ..= " / "..c.names[i].." unlocked" end
-        end
+    local current = rules.rank(stats)
+    if current > previous then
+        result ..= " / "..c.tiers[current].." unlocked"
     end
     if not shift.active() then finish(); result ..= " / Shift ended" end
-    notify(result,if current > level then "unlock" else "result")
+    notify(result,if current > previous then "unlock" else "result")
     nextContact = time+c.cooldown
-    ticket, since, contact = nil,nil,nil
 end
 
 
+vise.on_unload(finish)
 local mapRetry, warned = 0,false
-log("alpha.5 loaded / Connect notifications")
+log("alpha.6 loaded / Connect notifications")
 vise.on_tick(function(dt)
     time += dt
     if not vise.native.available() then finish(); return end

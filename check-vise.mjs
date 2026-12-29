@@ -11,6 +11,12 @@ const facade = sdk('scripts/lib/game_ui.luau') + '\n' + sdk('scripts/lib/phone_c
 const examples = ['scripts/lib/npc_director.luau','scripts/lib/phone_comms.luau',
   'scripts/lib/body_prop.luau','scripts/lib/debug_draw.luau','docs/modding-guide.md']
   .filter(f => existsSync(join(root,f))).map(sdk).join('\n').replace(/"\s*,\s*"/g, '", "')
+// VISE v0.9.10 documents additional native signatures under docs/re-deep/
+// ambient-speech-1.0.2.1.md and docs/re-shards/sweep-ped-entity-player-1.0.2.1.md.
+const interaction = new Map([
+  ['PLAYER::GET_PLAYER_INTERACTION_TARGET_ENTITY','i32,buf,b,b->b'],
+  ['ENTITY::IS_ENTITY_A_PED','h->b'], ['PED::IS_PED_A_PLAYER','h->b'], ['PED::IS_PED_HUMAN','h->b']
+])
 const dir = process.argv[3] || 'vise'
 const source = [read(join(dir,'vicestreets.luau')),...readdirSync(join(dir,'lib'))
   .filter(f=>f.endsWith('.luau')).map(f=>read(join(dir,'lib',f)))].join('\n')
@@ -25,7 +31,7 @@ const calls = [...source.matchAll(/native\.call\("([^"]+)",\s*"([^"]+)"/g)]
 assert(calls.length && calls.length === source.split('vise.native.call(').length-1)
 for (const [,name,sig] of calls) {
   assert(types.includes('"'+name+'"'),name)
-  assert(examples.includes('"'+name+'", "'+sig+'"'), name+' signature')
+  assert(examples.includes('"'+name+'", "'+sig+'"') || interaction.get(name)===sig, name+' signature')
 }
 const methods = new Set([...source.matchAll(/\b(game|map|map\.destination|phone)\.(\w+)(?=\(|,)/g)].map(m=>
   ({game:'GameUI',map:'map',phone:'PhoneComms','map.destination':'destination'})[m[1]]+'.'+m[2]))

@@ -80,7 +80,6 @@ function M.new(game,phone,log)
             row,sprite,style,category = nil,nil,nil,nil
         end
         generation = current
-        game.update()
         local wanted = {}
         for _,i in ipairs(open) do wanted[i] = zones[i] end
         for i,pin in pairs(pins) do
