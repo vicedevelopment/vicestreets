@@ -1,6 +1,8 @@
 -- Vice Streets | VISE offline single-player entry
 local rules = require("streets")
 local c = rules.config
+local keys = c.keys
+vise.log("Vice Streets: alpha.2 loaded")
 local key = "profile_"..c.profile.."_"..c.item
 local stats = rules.profile(vise.storage.get(key))
 local zones = vise.storage.get("corners") or {}
@@ -14,7 +16,8 @@ local scanAt, probe = 0,0
 local prompt, message = "", ""
 local actor, contact, since, ticket
 local function notify(s)
-    message, untilTime = s, time+2
+    vise.log("Vice Streets: "..s)
+    message, untilTime = s, time+1.6
 end
 
 local function finish()
@@ -42,7 +45,7 @@ local function mark(pos)
     table.insert(updated,{x=pos.x,y=pos.y,z=pos.z,radius=c.radius})
     if not vise.storage.set("corners",updated) then return notify("Corner save failed") end
     zones = updated
-    notify(c.names[#zones].." marked")
+    notify("Corner marked: "..c.names[#zones].." / "..keys.interact.." to start")
 end
 
 -- Offset the query so the player is outside its search radius.
@@ -63,43 +66,66 @@ local function nearby(pos,id)
     return nil
 end
 
+local started = false
 local function update(dt)
     time += dt
     prompt = ""
-    if vise.input.just_pressed(80) then phone = not phone end
-    local interact = vise.input.just_pressed(69)
+    if vise.input.just_pressed(keys.status) then
+        phone = not phone
+        untilTime = 0
+        vise.log("Vice Streets: status "..tostring(phone))
+    end
+    local interact = vise.input.just_pressed(keys.interact)
     local player = vise.native.call("PLAYER::PLAYER_PED_ID","->h")
     local pos = position(player)
     if player ~= actor or not pos or not shift.active() then finish() end
     actor = player
-    if not pos then return end
-    if not phone and not shift.active() and c.allowMark and vise.input.just_pressed(119) then
+    if not pos then
+        if interact then notify("Player unavailable") end
+        return
+    end
+    if not started then
+        started = true
+        notify("Vice Streets ready / "..keys.status.." status / "..keys.mark.." mark")
+    end
+    if phone and interact then phone = false end
+    if vise.input.just_pressed(keys.mark) then
+        phone = false
+        if shift.active() then notify("Shift active / "..keys.stop.." End"); return end
+        if not c.allowMark then notify("Marking disabled"); return end
+        local existing = rules.corner(zones,pos)
+        if existing then notify(c.names[existing].." already marked / "..keys.interact.." Start"); return end
         mark(pos)
         return
     end
     local id = rules.corner(zones,pos)
+    local active = shift.active()
     local eligible = shift.check(id)
+    if active and not shift.active() then notify("Left corner / shift ended") end
     if not shift.active() then finish() end
     if not id then
-        if #zones == 0 and c.allowMark then prompt = "F8   Mark first corner" end
+        if #zones == 0 and c.allowMark then prompt = keys.mark.."   Mark first corner" end
+        if interact then notify("Outside corner / "..keys.mark.." to mark") end
         return
     end
     if not eligible then
         prompt = c.names[id].."   Level "..c.required[id].." required"
+        if interact then notify(prompt) end
         return
     end
     if not shift.active() then
-        prompt = c.names[id]..(if stats.stock == 0 then "   E   Refill" else "   E   Start shift")
+        prompt = c.names[id].." / "..keys.interact..(if stats.stock == 0 then " Refill" else " Start shift")
         if interact and not phone and time >= nextContact then
             if stats.stock == 0 then
                 notify(if shift.refill(id) then "Stock restored" else "Refill failed")
             else
-                shift.start(id)
+                if shift.start(id) then notify("Shift started / walk near a pedestrian")
+                else notify("Shift unavailable") end
             end
         end
         return
     end
-    if vise.input.just_pressed(88) then finish(); return end
+    if vise.input.just_pressed(keys.stop) then notify("Shift ended"); finish(); return end
     local npc = contact and position(contact)
     if not npc or rules.corner(zones,npc) ~= id or not rules.near(pos,npc) then
         if contact then
@@ -111,7 +137,7 @@ local function update(dt)
             contact = nearby(pos,id)
         end
         if not contact then
-            prompt = "Walk near a pedestrian   X   End"
+            prompt = "Walk near a pedestrian / "..keys.stop.." End"
             if interact then notify("No nearby contact yet") end
             return
         end
@@ -121,27 +147,56 @@ local function update(dt)
     if not ticket and time-since >= c.requestDelay then
         ticket = shift.invite(id,contact,"npc",time)
     end
-    prompt = if ticket then "E   Accept request   X   End" else "E   Offer "..c.item.."   X   End"
+    prompt = keys.interact..(if ticket then " Accept request" else " Offer "..c.item).." / "..keys.stop.." End"
     if phone or not interact then return end
     ticket = ticket or shift.invite(id,contact,"player",time)
     local result, accepted = shift.resolve(id,contact,ticket,time)
-    if not result then return end
+    if not result then notify("Request expired"); return end
     notify(result)
     if accepted then pulse = time+0.6 end
     nextContact = time+c.cooldown
     ticket, since, contact = nil,nil,nil
-
 end
 
-local failed = false
+local lastText, refresh, warned = "",0,false
+local function present()
+    local text = prompt
+    if phone then
+        text = "Vice Streets / LV "..rules.level(stats).." / "..stats.xp.." XP / "..stats.stock.." "..c.item
+            .." / "..stats.credits.." credits / "..keys.status.." Close"
+    elseif time < untilTime then
+        text = message
+    end
+    if text == "" then lastText = ""; return end
+    if text == lastText and (time < refresh or (not phone and not shift.active() and not warned)) then return end
+    lastText,refresh = text,time+3
+    local ok,handle,err = pcall(vise.subtitle.show,text,3200)
+    if not ok or not handle or handle == 0 then
+        if not warned then vise.log("Vice Streets: subtitle refused "..tostring(err or handle)) end
+        warned = true
+    else
+        warned = false
+    end
+end
+
+local failed, bridgeMissing = false,false
 vise.on_tick(function(dt)
-    if failed or not vise.native.available() then return end
+    if failed then return end
+    if not vise.native.available() then
+        if not bridgeMissing then vise.log("Vice Streets: native service unavailable") end
+        bridgeMissing = true
+        return
+    end
+    bridgeMissing = false
     local ok,err = pcall(update,dt)
+    if ok then present() end
     if not ok then
         failed = true
         pcall(finish)
         prompt = "Vice Streets paused - check VISE log"
         vise.log("Vice Streets: "..tostring(err))
+        phone,untilTime = false,0
+        present()
     end
 end)
 
@@ -163,7 +218,7 @@ vise.ui.on_hud(function()
             line(190+i*23,name.."   /   "..reward..(if zones[i] then "" else "   unmarked"))
         end
         line(332,"Midnight Radio   /   Story locked")
-        line(360,"P   Close")
+        line(360,keys.status.."   Close")
     elseif time < untilTime then
         line(96,message)
         if time < pulse then
