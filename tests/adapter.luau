@@ -2,9 +2,21 @@
 local key = "profile_slot1_prism"
 local profile = {xp=0,credits=0,stock=12,done=0,refused=0}
 local store = {[key]=profile,corners={}}
-for i=1,5 do store.corners[i]={x=i*100,y=1,z=2,radius=12} end
-local log, cards, pins, callbacks = {},{},{},{}
-local tick, pressed, page, waypoint, button, lastId, live, writes = nil,nil,nil,nil,0,0,nil,0
+for i=1,2 do store.corners[i]={x=i*100,y=i,z=i*2,radius=12} end
+local log, sms, pins, callbacks, ticks = {},{},{},{},{}
+local pressed,waypoint,lastId,writes,clock = nil,nil,0,0,0
+local sentAt = -100
+local blocked = {}
+local function forbidden(name)
+    table.insert(blocked,name)
+    error("unexpected operation "..name)
+end
+local function delivered(body)
+    assert(clock-sentAt>=3.49 and #body<=120)
+    table.insert(sms,body)
+    sentAt=clock
+    return 1
+end
 local pos, candidate = {x=0,y=1,z=2},true
 local player,ped = string.rep("A",16),string.rep("B",16)
 local function newId() lastId += 1; return lastId end
@@ -21,11 +33,10 @@ local function clone(value)
     for k,v in pairs(value) do copy[k]=clone(v) end
     return copy
 end
-local generation, allowCards, allowRows = 1,true,true
-local allowHints,allowMenus,allowRings = true,true,true
-local rings = {}
+local generation = 1
 local vise={
-    on_tick=function(f) tick=f end,
+    on_tick=function(f) table.insert(ticks,f) end,
+    joaat=function(name) assert(name=="vicestreets_connect"); return 42 end,
     on_unload=function(f) table.insert(callbacks,f) end,
     log=function(line) table.insert(log,line) end,
     storage={
@@ -35,9 +46,13 @@ local vise={
             store[k]=clone(v); writes+=1; return true
         end,
     },
-    input={just_pressed=function(k) return pressed==k end},
+    input={just_pressed=function(k)
+        if not table.find({"E","J","K","F7","F8","X"},k) then forbidden(k) end
+        return pressed==k
+    end},
     native={
         available=yes,
+        resolve=function(n) return n end,
         handle_valid=function(h) return h==player or h==ped end,
         call=function(name,signature,...)
             local args={...}
@@ -51,244 +66,144 @@ local vise={
                 buffer.writestring(args[7],0,ped)
                 return true
             end
-            error("unexpected native "..name)
+            if name=="VISE::_PHONE_NOTIFY" then
+                local function decode(b) return buffer.readstring(b,0,buffer.len(b)-1) end
+                assert(args[1]==42 and decode(args[2])=="Connect" and decode(args[3])=="Connect")
+                assert(args[5]==1 and args[6]==0 and args[7]==3500)
+                return delivered(decode(args[4]))
+            end
+            if name=="VISE::_SMS_CLEAR_THREAD" and pressed=="unload" then return true end
+            forbidden(name)
         end,
     },
-    gameui={
-        available=yes,generation=function() return generation end,
-        picture_rgba=function(_,w,h,pixels) assert(#pixels==w*h*4); return "badge" end,
-        picture_release=yes,
-        notice=function(kind,title,text,image,seconds)
-            if not allowCards and kind=="card" then return false,"offline rejection" end
-            if kind=="card" then assert(title=="ViceStreets" and image=="badge" and not live)
-            else assert(kind=="toast"); text=title end
-            live=newId()
-            table.insert(cards,text)
-            return live
-        end,
-        cancel=function(id) assert(id==live);live=nil;return true end,
-    },
+    gameui={available=yes,generation=function() return generation end},
 }
+local icon="vicestreets/corner.png"
 local map={
-    row=function(_,opts) assert(opts.label=="VICE STREETS"); if allowRows then return 221 end; return nil,"disabled" end,
-    sprite=function(_,opts) assert(#opts.rgba==64*64*4); return 222 end,
-    style=function(name,opts)
-        assert(opts.category==221 and not opts.parent)
-        if name=="vs_area" then return 224 end
-        assert(opts.sprite==222); return 223
-    end,
-    category=function(_,opts) assert(opts.style==223); return true end,
+    row=function(_,o) assert(o.label=="VICE STREETS" and o.glyph and o.image==icon);return 221 end,
+    sprite=function(_,o) assert(o.image==icon and o.shape=="circle" and o.rim_color==0xFFFFFF);return 222 end,
+    style=function(_,o) assert(o.category==221 and o.sprite==222 and not o.parent);return 223 end,
+    category=function(_,o) assert(o.style==223);return true end,
     poi=function(name,z,cat,opts)
-        assert(opts.persist==false and opts.text==name and cat=="vd_corners")
-        local id=newId(); pins[id]=z; return id
+        assert(string.match(name,"^Level %d+ area$") and not opts.persist and opts.text==name)
+        local id=newId(); pins[id]=z;return id
     end,
     remove_poi=function(id) assert(pins[id]);pins[id]=nil;return true end,
-    destination={set_coords=function(z) waypoint=z;return true end},
+    destination={set_coords=function(z) waypoint=clone(z);return true end},
 }
-local world={
-    COLORS={YELLOW=9,OBJECTIVE=7}, tick=noop,
-    add_radius_blip=function(x,y,z,r,opts)
-        if not allowRings then return nil end
-        assert(opts.style==224 and r==45)
-        local id=newId()
-        rings[id]={x=x,color=opts.color}
-        return id
-    end,
-    remove_blip=function(id) assert(rings[id]);rings[id]=nil;return true end,
-    cleanup=function() rings={} end,
-}
-local function checkRings(expected,active)
-    local n=0
-    for _,ring in pairs(rings) do
-        assert(ring.color==(if active==ring.x then 9 else 7))
-        n+=1
-    end
-    assert(n==expected)
-end
-local game={map=map,close_all=function() pins={};page=nil end}
-function game.menu(rows,opts)
-    if not allowMenus then return false,"test denial" end
-    assert(not page and #rows<=12 and rows[1].enabled==false)
-    assert(opts.highlight>=2 and opts.highlight<=#rows)
-    page={title=rows[1].text,rows=rows,callbacks=opts}
-    return true
-end
-function game.hint(title,body,duration)
-    if not allowHints then return nil,"test denial" end
-    assert(#title>0 and #body>0 and duration>=4)
-    table.insert(cards,body)
-    return newId()
-end
-function game.is_menu_open() return page~=nil end
-function game.close_menu() page=nil end
-function game.update()
-    if page and button~=0 then
-        local old=page
-        page=nil
-        if button==-1 then old.callbacks.on_cancel()
-        else
-            assert(old.rows[button+1],"button outside list")
-            old.callbacks.on_select(button+1,old.rows[button+1])
-        end
-    end
-end
-local modules={game_ui=game,world_nav=world}
+local modules={game_ui={map=map,update=noop,close_all=function() pins={} end}}
 local function require(name) return assert(modules[name],name) end
+modules.phone_comms={
+    contact=function(c) assert(c.name=="Connect" and c.callable==false and c.textable);return c end,
+    send_sms=function(c,text,opts)
+        assert(c.name=="Connect" and opts.style=="sms" and not opts.vibrate)
+        delivered(text)
+        return true
+    end,
+}
 math.randomseed(42)
 -- LOAD ENTRY
 local function step(k,dt)
-    button = if type(k)=="number" then k else 0
+    local elapsed=dt or 0.1
+    clock+=elapsed
     pressed=k
-    tick(dt or 0.1)
-    for _,s in ipairs(log) do
-        if s=="Vice Streets: card unavailable: offline rejection" and not allowCards then continue end
-        assert(not string.find(s,"failed:") and not string.find(s,"unavailable:") and not string.find(s,"HUD:"),s)
+    for _,tick in ipairs(ticks) do tick(elapsed) end
+    assert(#blocked==0,blocked[1])
+    for _,line in ipairs(log) do
+        assert(not string.find(line,"failed:") and not string.find(line,"declined:") and not string.find(line,"unavailable:"),line)
     end
 end
-local function sequence(...)
-    for _,k in ipairs({...}) do step(k) end
-end
-local function shows(s) assert(string.find(cards[#cards],s,1,true),cards[#cards].." expected "..s) end
+local function shows(s) assert(#sms>0 and string.find(sms[#sms],s,1,true),tostring(sms[#sms]).." expected "..s) end
 step()
-assert(count()==1 and writes==0 and store.corners[1].radius==12)
-checkRings(1)
-sequence("F8","E")
-shows("Choose an unlocked corner")
-assert(not string.find(cards[#cards],"F8"))
+assert(writes==0 and #sms==0 and count()==1 and not waypoint)
 step("K")
 shows("LV 1")
-local n=#cards
-for _=1,10 do step(nil,1) end
-assert(#cards==n)
+for _=1,45 do step("K") end
+assert(#sms==1)
+pos.x=197
 step("J")
-assert(page.title=="VICE STREETS / Waypoints" and page.rows[2]=="Palm Pier" and #page.rows==3)
-step(-1)
-assert(not page and not waypoint)
-step("J")
-step(1)
-assert(waypoint.x==100 and not page)
-pos.x=200
-step("E")
+shows("Waypoint: Level 1 area")
+assert(waypoint.x==100 and waypoint.y==1 and waypoint.z==2)
+step("F7",4)
+if modules.streets.config.development then shows("Level 5 area") end
+assert(writes==0 and count()==1)
+step("E",4)
 shows("Level 5 required")
 pos.x=100
+step("F8",4)
+shows("45 m")
 candidate=false
-step("E")
-shows("Shift started / 45 m")
-checkRings(1,100)
-pos.x=135
-step("E")
-shows("No contact within 3 m")
+step("E",4)
+shows("Shift started")
+step("E",4)
+shows("No contact")
+local n=#sms
+for _=1,120 do step() end
+assert(#sms==n and count()==1)
 pos.x=141
 step()
 shows("Near the border")
 pos.x=148
 step()
-shows("Return in 5s")
 step("E")
 assert(writes==0)
-pos.x=133
-step(nil,3)
+pos.x=132
+step(nil,3.6)
 shows("shift resumed")
 candidate=true
-step(nil,1.2)
-step(nil,3.2)
-shows("Accept request")
-step("E")
-assert(store[key].done+store[key].refused==1)
+step(nil,0.2)
+step(nil,4)
+shows("Accept")
+step("E",4)
+assert(writes==1 and store[key].done+store[key].refused==1)
 step("E")
 assert(writes==1)
 step(nil,2)
-step("E")
-assert(store[key].done+store[key].refused==2 and store[key].done>0)
-assert(store[key].stock==12-store[key].done and store[key].credits==45*store[key].done)
-pos.x=0
-step()
-checkRings(1,100)
-step(nil,5.2)
-checkRings(1)
-shows("Shift over")
+step("E",2)
+assert(writes==2 and store[key].done>0)
+assert(store[key].stock==12-store[key].done and store[key].credits==store[key].done*45)
+step("X",4)
+shows("Shift ended")
 local earned=store[key]
-assert(writes==2)
-if not modules.streets.config.development then
-    step("F7")
-    assert(not page and writes==2)
-    print("PASS: standard profile / editor disabled")
-    return
-end
-local function confirm()
-    local code=assert(string.match(page.rows[2],"%d%d%d"))
-    shows(code)
-    for i=1,3 do step(string.sub(code,i,i)) end
-    assert(not page)
-end
-step("F7")
-assert(page.rows[2]=="Corners" and page.rows[5]=="Reset all corners")
-step(4)
-assert(page.title=="Reset ALL corners?" and #page.rows==2)
-step(1) -- accepting Cancel cannot reset
-sequence("F7",4,"0") -- wrong first digit
-assert(writes==2 and not page)
-sequence("F7",4)
-step(nil,13) -- expiry
-assert(writes==2 and not page)
-allowMenus=false
-step("F7")
-assert(not page and writes==2)
-allowMenus=true
-assert(not page and writes==2 and count()==1)
-sequence("F7",1,4)
-confirm()
-assert(store.corners[1]==false and store.corners[2].x==200 and count()==0)
-step("F8")
-assert(store.corners[1].x==0 and count()==1)
-pos.x=650
-sequence("F7",1,3)
-confirm()
-assert(store.corners[1].x==650 and count()==1)
-sequence("F7",3,1)
-for _=1,5 do step(3) end
-sequence(4,1)
-confirm()
-assert(count()==2 and store[key]==earned)
-checkRings(2)
-sequence("J",2)
-assert(waypoint.x==200)
-sequence("E","E","X")
-assert(store[key]==earned and writes==5)
-sequence("F7",3,3)
-assert(count()==1 and store[key]==earned)
-live=nil
+step("F7",4)
+step("F7",0.1)
+assert(writes==2 and earned==store[key])
+step("E",4)
+pos.x=160
+step()
+step(nil,5.1)
+step(nil,3.6)
+shows("Shift over")
+pos.x=350
+step("F8",4)
+shows("Level 9 area marked")
+assert(writes==3 and store.corners[3].x==pos.x and count()==1)
+assert(waypoint.x==100 and store[key]==earned)
 generation+=1
 step()
 assert(count()==1)
-sequence("F7",4)
-confirm()
-checkRings(0)
-assert(count()==0 and writes==6 and store[key]==earned)
-assert(not page and #store.corners==5)
-assert(store[key]==earned and store[key].credits==earned.done*45)
--- Rejected native hints fall back to the prism card.
-allowHints=false
-step("K")
-shows("LV ")
-allowHints=true
-assert(writes==6)
-generation+=1
-live=nil
-allowRows=false
-step("F8")
-assert(count()==0)
-step("J")
-assert(page and #page.rows==3 and page.rows[2]=="Palm Pier")
-step(1)
-assert(waypoint.x==pos.x)
-allowRows=true
-allowRings=false
-step(nil,16)
-assert(count()==1)
-checkRings(0)
-allowRings=true
-step(nil,16)
-checkRings(1)
+local open=modules.streets.unlocked(store.corners,{xp=modules.streets.threshold(9)})
+assert(#open==3)
+if modules.streets.config.development then
+    local dev=modules.streets_dev
+    dev.testLevel,dev.testStock=9,2
+    local copy=dev.profile(modules.streets,earned)
+    assert(copy~=earned and copy.stock==2 and modules.streets.level(copy)==9)
+end
+-- A normal exchange crossing a level should produce one unlock text.
+pos.x=100
+step("E",4)
+step(nil,0.2)
+local level=modules.streets.level(store[key])
+for i=1,7 do
+    if modules.streets.level(store[key])>level then break end
+    step("E",4)
+    step(nil,0.3)
+end
+assert(modules.streets.level(store[key])>level)
+shows("Level ")
+assert(waypoint.x==100)
+pressed="unload"
 for _,f in ipairs(callbacks) do f("reload") end
-print("PASS: stub SDK / hint and card, list callbacks, map rings, exit grace, NPC exchange, code checks, profile and recovery")
+assert(#blocked==0,blocked[1])
+print("PASS: Connect SMS, throttle, nearest unlocked GPS, single pictogram POI, no modal controls, profile isolation, exchanges and grace")

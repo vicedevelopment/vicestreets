@@ -19,6 +19,14 @@ run('luau','tests/corners.luau')
 def read(path):
     return path.read_text(encoding='utf-8-sig')
 modules = ''.join(f'modules["{f.stem}"] = (function()\n{read(f)}\nend)()\n' for f in libs)
+# Optionally exercise the published 0.9.10 PhoneComms helper itself.
+# The helper is supplied locally by the tester, never distributed with the mod.
+if len(sys.argv)>3:
+    from hashlib import sha256
+    helper = (Path(sys.argv[3])/'scripts/lib/phone_comms.luau').read_bytes().replace(b'\r\n',b'\n')
+    if sha256(helper).hexdigest()!='843f04a13a14cce2f59d864b6f6c7dfc2521ad511a81316375e1858bf880796b':
+        raise ValueError('expected VISE v0.9.10 phone_comms.luau')
+    modules='modules.phone_comms = (function()\n'+helper.decode('utf8')+'\nend)()\n'+modules
 suite = read(root/'tests/adapter.luau')
 assert suite.count('-- LOAD ENTRY') == 1
 with TemporaryDirectory() as tmp:
