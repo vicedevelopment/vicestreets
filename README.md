@@ -1,6 +1,19 @@
 # vicestreets
 ## Vice Streets
 
+### Offline single-player script
+
+[The Luau entry point](vise/vicestreets.luau) targets the third-party VISE Luau API for build 1.0.2.1. [Gameplay rules](vise/lib/streets.luau) have no game dependencies. This source has been checked against SDK declarations and examples only. It has not been loaded in a game. Local build, LMB compatibility, input conflicts, NPC spawning, saves and cleanup remain unverified.
+
+The expected VISE scripts layout is vicestreets.luau beside lib/streets.luau and the SDK-provided lib/npc_director.luau. No loader or SDK binaries are bundled. See the [modding guide](https://github.com/letilav0/VISE/blob/main/docs/modding-guide.md) and [gameplay libraries](https://github.com/letilav0/VISE/blob/main/docs/gameplay-libs.md).
+
+- In an authorized offline VISE environment, F8 records the current position as the next corner while idle. Mark up to five separate locations on open ground in tier order. The first contact appears 1.5 world units along positive X from the center. Configure radius, height, required levels and allowMark in streets.luau. Set allowMark false after setup. Corners are shared across manual profile slots.
+- E starts a shift. Stay within three units of the scripted contact and press E to offer a prism or wait three seconds for a request and press E to accept. X or walking out ends a shift. E refills empty fictional stock while idle.
+- P toggles the status overlay. Each profile uses its own VISE storage key. Select a different profile value in the rules for another character. There is no automatic save-slot detection. The handover is a HUD animation only. RP alerts are local messages. Story and co-op are placeholders.
+- Run **node check-vise.mjs PATH_TO_VISE_SOURCE** against a VISE source checkout to compare API names, native signature examples and director methods. This text check does not compile Luau. With the upstream validator available, run **python scripts/validate-luau-scripts.py PATH_TO_THIS_REPO/vise --strict** from that checkout before runtime testing.
+
+### Optional portable test harness
+
 Vice Development’s standalone single-player RP prototype. Walk Palm Pier, offer fictional prisms or wait for a request, then check your character’s reputation on the phone.
 
 ![Vice Streets at Palm Pier in Chrome](preview.png)
@@ -35,10 +48,4 @@ The game factory accepts a character, Inventory adapter, monotonic millisecond c
 
 For a future documented, authorized multiplayer platform, authenticate character ownership and keep movement checks, session state, limits, random outcomes and configuration on the server. Issue durable unique interaction IDs. Atomically record each result with its inventory debit, XP and credits under a unique character and interaction key. Return the stored result on retries. Sync versioned snapshots after commits and reconnects, expire stale sessions and publish authorized RP events only after commit.
 
-Story and co-op are placeholders. The RP alert is a simulated signal only. There is no multiplayer service, police integration or connection to GTA VI or any launcher.
-
-### Single-player integration status
-
-The portable gameplay script is core.ts. The browser is an optional test harness. Neither automated suite validates execution inside a game.
-
-A supported host must document script loading and lifecycle, character identity and saves, position and zone mapping, input prompts, NPC identity and proximity, interaction events and animation playback. A future adapter would pass trusted positions to move, call start on activation, map a validated nearby encounter to invite and resolve once, then call stop on unload or character change. No native bindings are assumed.
+Story and co-op are placeholders. The RP alert is a simulated signal only. The browser harness has no game connection.
