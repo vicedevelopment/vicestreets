@@ -44,3 +44,21 @@ with TemporaryDirectory() as tmp:
             configured=variant.replace('password=nil,','password=string.rep(tostring(math.random(1,9)),5),',1)
             file.write_text(configured,encoding='utf8')
             run('luau',file)
+    if len(sys.argv)>3:
+        # Pin the SDK sources before running them against the mock host.
+        hashes={
+            'prompt_helpers':'24dc23dafe46f258dd5efa1be0bb61b5ae20fc8e0819e971da5379c4932b3c62',
+            'game_ui_native':'3625f85b09b23ce6038ae7e80116815f944297e543f7083159678051ca9440ae',
+            'game_ui':'8526bc7e8a8c64756c4b2c4a1ac28628f993c26d57297504e8d9390ddf2d46ed',
+        }
+        sources={}
+        for name,digest in hashes.items():
+            source=(Path(sys.argv[3])/'scripts/lib'/f'{name}.luau').read_bytes().replace(b'\r\n',b'\n')
+            if sha256(source).hexdigest()!=digest:
+                raise ValueError(f'expected VISE v0.9.10 {name}.luau')
+            sources[name]=source.decode('utf8')
+        for name in ('streets','streets_contact','streets_phone'):
+            sources[name]=read(scripts/'lib'/f'{name}.luau')
+        code=''.join(f'registry["{name}"] = (function()\n{source}\nend)()\n' for name,source in sources.items())
+        file.write_text(read(root/'tests/vise.luau').replace('-- INSERT SDK',code),encoding='utf8')
+        run('luau',file)
