@@ -1,14 +1,15 @@
--- Vice Streets | offline VISE 0.9.10 | alpha.3
+-- Vice Streets | offline VISE 0.9.10 | alpha.4
 local rules = require("streets")
+local world = require("world_nav")
 local game = require("game_ui")
 local c = rules.config
 local keys = c.keys
 local function log(s) vise.log("Vice Streets: "..s) end
-local ui = require("streets_ui").new(game,log)
+local ui = require("streets_ui").new(game,world,log)
 local key = "profile_"..c.profile.."_"..c.item
 local saved = rules.profile(vise.storage.get(key))
 local stats = saved
-local zones = vise.storage.get("corners") or {}
+local zones = rules.layout(vise.storage.get("corners") or {})
 local time, nextContact, scanAt, probe = 0,0,0,0
 local actor,contact,since,ticket,shift
 local prompt = ""
@@ -43,7 +44,7 @@ local function edit(index,pos)
     elseif not pos then notify(c.names[index].." cleared")
     elseif rules.level(stats) < c.required[index] then
         notify(c.names[index].." saved / unlocks at level "..c.required[index])
-    else notify(c.names[index].." saved / "..keys.interact.." Start") end
+    else notify(c.names[index].." saved / "..zones[index].radius.." m / "..keys.interact.." Start") end
 end
 
 if c.development then
@@ -89,36 +90,31 @@ local function nearby(pos,id)
 end
 
 local function routes(pos)
-    local open = rules.unlocked(zones,stats)
-    if #open == 0 then
-        notify("No unlocked corners marked")
+    if route then
+        local pick = ui.button()
+        if pick == 0 then return end
+        local index = route[pick]
         route = nil
         ui.close()
+        if not index then return end
+        if zones[index] and rules.level(stats) >= c.required[index] and ui.route(zones[index]) then
+            notify("Waypoint / "..c.names[index])
+        else
+            notify("Waypoint unavailable")
+        end
         return
     end
-    if route then
-        local button = ui.button()
-        if button == 0 then return end
-        if not button or button == 2 then route = nil; ui.close(); return end
-        if button == 1 then
-            local i = open[route]
-            route = nil
-            ui.close()
-            if i and ui.route(zones[i]) then notify("Waypoint / "..c.names[i])
-            else notify("Waypoint unavailable") end
-            return
-        end
-        route = (route-1+(if button == 3 then 1 else -1))%#open+1
-    else
-        route = 1
-        for n,i in ipairs(open) do
-            if rules.distance(pos,zones[i]) < rules.distance(pos,zones[open[route]]) then route = n end
-        end
-    end
-    local i = open[route]
-    local body = string.format("%s    /    %d m    /    %d of %d",c.names[i],rules.distance(pos,zones[i]),route,#open)
-    local buttons = if #open == 1 then {"Set waypoint","Close"} else {"Set waypoint","Close","Next","Previous"}
-    if not ui.page("VICE STREETS",body,buttons) then route = nil end
+    local open = rules.unlocked(zones,stats)
+    if #open == 0 then notify("No unlocked corners marked"); return end
+    table.sort(open,function(a,b)
+        return rules.distance(pos,zones[a]) < rules.distance(pos,zones[b])
+    end)
+    local choices = {}
+    for i,index in ipairs(open) do choices[i] = c.names[index] end
+    table.insert(choices,"Close")
+    local first = open[1]
+    local detail = string.format("Set waypoint / Nearest: %s (%d m)",c.names[first],rules.distance(pos,zones[first]))
+    if ui.list("VICE STREETS / Waypoints",detail,choices) then route = open end
 end
 
 local function outside()
@@ -139,14 +135,32 @@ local function update()
     actor = player
     if not pos then return end
     local id = rules.corner(zones,pos)
-    local active = shift.active()
-    local eligible = shift.check(id)
-    if active and not shift.active() then
+    if shift.active() and vise.input.just_pressed(keys.stop) then
         finish()
-        notify("Shift over / left corner")
+        notify("Shift ended")
+        return
     end
+    local boundary,meters = shift.observe(zones,pos,time)
+    if boundary == "ended" then
+        finish()
+        notify("Shift over / outside the corner")
+        return
+    elseif boundary == "paused" or boundary == "outside" then
+        contact, since, ticket = nil,nil,nil
+        if boundary == "outside" then
+            notify("Outside by "..meters.." m / Return in "..c.grace.."s to keep your shift")
+        elseif vise.input.just_pressed(keys.interact) then
+            notify("Return inside the circle to continue")
+        end
+        return
+    elseif boundary == "returned" then
+        notify("Back inside / shift resumed")
+    elseif boundary == "edge" then
+        notify("Near the border / "..meters.." m to the edge")
+    end
+    local eligible = shift.check(id)
     if dev and dev.active() then
-        if vise.input.just_pressed(keys.dev) then dev.close() else dev.poll(pos,zones,stats) end
+        if vise.input.just_pressed(keys.dev) then dev.close() else dev.poll(pos,zones,stats,time) end
         return
     end
     if route then
@@ -171,7 +185,7 @@ local function update()
         if shift.active() then notify(keys.stop.." End shift before marking"); return end
         if not c.allowMark then notify("Marking disabled"); return end
         if id then
-            notify(c.names[id]..(if eligible then " / "..keys.interact.." Start" else " / Level "..c.required[id].." required"))
+            notify(c.names[id].." / "..zones[id].radius.." m"..(if eligible then " / "..keys.interact.." Start" else " / Level "..c.required[id].." required"))
             return
         end
         local index = rules.vacant(zones)
@@ -189,19 +203,18 @@ local function update()
         return
     end
     if not shift.active() then
-        prompt = c.names[id].." / "..keys.interact..(if stats.stock == 0 then " Refill" else " Start shift")
+        prompt = c.names[id].." / "..zones[id].radius.." m / "..keys.interact..(if stats.stock == 0 then " Refill" else " Start shift")
         if interact and time >= nextContact then
             if stats.stock == 0 then
                 notify(if shift.refill(id) then "Stock restored" else "Refill failed")
             elseif shift.start(id) then
                 log("Shift started / "..c.names[id])
-                prompt = "Walk near a pedestrian / "..keys.stop.." End"
+                prompt = "Shift started / "..zones[id].radius.." m zone / "..keys.stop.." End"
                 notify(prompt)
             end
         end
         return
     end
-    if vise.input.just_pressed(keys.stop) then notify("Shift ended"); finish(); return end
     local npc = contact and position(contact)
     if not npc or rules.corner(zones,npc) ~= id or not rules.near(pos,npc) then
         if contact then
@@ -213,8 +226,11 @@ local function update()
             contact = nearby(pos,id)
         end
         if not contact then
-            prompt = "Walk near a pedestrian / "..keys.stop.." End"
-            if interact then notify("No nearby contact yet") end
+            prompt = "Walk within "..c.range.." m of a pedestrian / "..keys.stop.." End"
+            if interact then
+                if time < nextContact then notify("Wait for the next contact")
+                else notify("No contact within "..c.range.." m / Stay inside the "..zones[id].radius.." m zone") end
+            end
             return
         end
         vise.log("Vice Streets: nearby contact found")
@@ -238,26 +254,33 @@ end
 
 
 local mapRetry, warned, started = 0,false,false
-log("alpha.3 loaded / native cards and map")
+log("alpha.4 loaded / native lists and hints")
 vise.on_tick(function(dt)
     time += dt
     if not vise.native.available() then
         finish()
         return
     end
-    local ok,err = pcall(update)
+    -- Menu input must keep moving even while a map refresh is backing off.
+    local ok,err = pcall(function()
+        game.update()
+        update()
+    end)
     if not ok then
         finish()
+        if dev and dev.active() then pcall(dev.close) end
+        route = nil
+        pcall(ui.close)
         if not warned then log("update failed: "..tostring(err)); warned = true end
         return
     end
     if not actor or not vise.native.handle_valid(actor) then return end
     if not started and vise.gameui.available() and not route and not (dev and dev.active()) then
         started = true
-        notify(keys.status.." Status    "..keys.routes.." Corners"..(if c.allowMark and rules.vacant(zones) then "    "..keys.mark.." Mark" else ""))
+        log("native UI ready")
     end
     if time >= mapRetry then
-        local synced,why = pcall(ui.sync,time,rules.unlocked(zones,stats),zones,c.names)
+        local synced,why = pcall(ui.sync,time,rules.unlocked(zones,stats),zones,c.names,shift.zone())
         if not synced then
             mapRetry = time+15
             log("map unavailable: "..tostring(why))
