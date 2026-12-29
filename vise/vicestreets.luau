@@ -1,4 +1,4 @@
--- Vice Streets | offline VISE 0.9.10 | alpha.10
+-- Vice Streets | offline VISE 0.9.10 | alpha.11
 local rules = require("streets")
 local game = require("game_ui")
 local c = rules.config
@@ -111,7 +111,7 @@ end
 
 local function status()
     local state=if shift.active() then "On shift: "..c.names[shift.zone()] else "Off shift"
-    notify((if stats ~= saved then "TEST " else "")..rules.progress(stats).." / "..state.." / "..stats.stock.." "..c.item.." / $"..stats.credits,"status")
+    notify((if stats ~= saved then "TEST " else "")..rules.progress(stats).." / "..state.." / "..stats.stock.." "..c.itemName.." / $"..stats.credits,"status")
 end
 
 local function applyChange(action,value)
@@ -185,7 +185,7 @@ end
 
 local phoneWarning=false
 local lastArea
-local function update()
+local function update(dt)
     if vise.gameui.available() then ui.update() end
     local action=connect.take()
     if action then log("Connect action / "..action) end
@@ -290,6 +290,7 @@ local function update()
         if not ticket and time-since >= c.requestDelay then
             ticket = shift.invite(id,ped,"npc",time)
         end
+        if not offer and time-since>=0.12 then focus.hint(dt) end
         if offer and not changed and not focus.open(ped,ticket~=nil,time) then
             notify("Offer menu unavailable. Try again.","contact")
         end
@@ -314,11 +315,11 @@ vise.on_unload(function(reason)
     if reason~="shutdown" then ui.clearRings(); app.unload(); finish() end
 end)
 local mapRetry, warned = 0,false
-log("alpha.10 loaded / Connect notifications")
+log("alpha.11 loaded / Connect notifications")
 vise.on_tick(function(dt)
     time += dt
     if not vise.native.available() then connect.take(); app.hide(); finish(); return end
-    local ok,err = pcall(update)
+    local ok,err = pcall(update,dt)
     if not ok then
         app.hide()
         finish()

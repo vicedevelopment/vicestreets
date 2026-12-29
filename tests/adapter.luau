@@ -168,6 +168,23 @@ modules.game_ui.phone={app=function(options)
     tile=options
     return 99
 end}
+local cue,drawCue,device
+vise.input.is_down=function(k) return device=="mouse" and k==2 end
+vise.input.pad_is_down=function(k) return device=="pad" and k=="LT" end
+vise.input.pad_axis=function() return 0 end
+vise.input.pad_connected=function() return true end
+modules.ui_kit={
+    hud=function(fn)
+        assert(not drawCue)
+        drawCue=fn
+        return {remove=function() drawCue=nil end}
+    end,
+    tick=function(dt) assert(dt>0);drawCue() end,
+    width=function() return 1920 end,height=function() return 1080 end,
+    draw={cap_size=function(n) return n end},
+    text=function(s) cue=s end,
+    hints=function(list) cue=list[1][1] end,
+}
 modules.game_ui.menu=function(rows,opts)
     assert(not prompt and rows[2]=="Leave")
     prompt=opts
@@ -219,6 +236,7 @@ math.randomseed(42)
 -- LOAD ENTRY
 local function step(k,dt)
     local elapsed=dt or 0.1
+    cue=nil
     clock+=elapsed
     pressed=k
     if mockContact and queue then mockContact.on_reply(mockContact.rows[queue+1].id);queue=nil end
@@ -243,7 +261,7 @@ local function reply(n)
     assert(not queue)
     return thread[#thread].text
 end
-assert(string.find(reply(0),"Off shift",1,true))
+assert(string.find(reply(0),"12 Weed",1,true))
 assert(string.find(reply(2),"Outside",1,true))
 assert(writes==0 and #sms==0)
 step("K")
@@ -293,7 +311,7 @@ candidate=true
 for _,reason in ipairs({"self","animal","player","prop","dead","riding"}) do
     invalid=reason
     step("E")
-    assert(not prompt and writes==0)
+    assert(not prompt and not cue and writes==0)
 end
 invalid=nil
 offset=4
@@ -305,10 +323,19 @@ step()
 assert(not prompt)
 pos.x=630
 step()
-assert(not prompt)
+assert(not prompt and not cue)
+step(nil,0.2)
+assert(cue=="E  -  Offer" and not drawCue)
+device="pad"
+step()
+assert(cue=="btn_dpad_right")
+device="mouse"
+step()
+assert(cue=="E  -  Offer")
+device=nil
 step("E")
 local stale=assert(prompt)
-assert(prompt.rows[1]=="Offer prism")
+assert(not cue and prompt.rows[1]=="Offer Weed")
 ped=string.rep("C",16)
 step()
 assert(not prompt and writes==0)

@@ -1,4 +1,4 @@
--- Prefer the stock handset's Messages surface. The optional phone-sized
+-- Fall back to the stock handset's Messages surface. The phone-sized
 -- dashboard needs working HUD frames. Never accept input on a hidden page.
 local M = {}
 local function pressed(key,pad)
@@ -120,7 +120,7 @@ function M.new(game,rules,config,view,actions)
         local page = {
             shift=if active then "ON SHIFT" else "OFF SHIFT",rank=rank,
             progress=if target then left.." XP to "..target else "Top rank",
-            level="LV "..rules.level(p),fraction=fraction,stock=p.stock.." "..c.item,
+            level="LV "..rules.level(p),fraction=fraction,stock=p.stock.." "..c.itemName,
             earnings="$"..p.credits.."   /   "..p.done.." complete",
             heading="AREAS & SHIFT",rows=rows,hint="Up / Down    Enter select    Backspace",
             note=if note~="" then note else p.xp.." XP    /    "..p.refused.." declined",

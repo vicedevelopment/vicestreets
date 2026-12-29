@@ -87,15 +87,15 @@ app.hide()
 assert(token==0)
 for _,action in ipairs({"picked","back"}) do
     selected=nil
-    assert(game.menu({"Offer prism","Leave"},{
+    assert(game.menu({"Offer Weed","Leave"},{
         on_select=function(i,label) assert(i==1); selected=label end,
         on_cancel=function() selected="cancel" end,
     }))
     assert(game.is_menu_open())
     event=action
     game.update()
-    assert(not game.is_menu_open() and selected==(if action=="back" then "cancel" else "Offer prism"))
+    assert(not game.is_menu_open() and selected==(if action=="back" then "cancel" else "Offer Weed"))
 end
 print("PASS: VISE menu selection and Back dispatch")
 game.close_all()
-print("PASS: VISE 0.9.10 phone app registration and launch callbacks")
+print("PASS: VISE phone app registration and launch callbacks")

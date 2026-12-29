@@ -3,6 +3,44 @@ local M={}
 function M.new(game,rules,position,log)
     local api={}
     local menu
+    -- Use the script sprite backend that also works without DX12 HUD frames.
+    -- Draw only while focused. Polling never binds or consumes game controls.
+    local available,kit=pcall(require,"ui_kit")
+    local pad=false
+    local function draw()
+        local x,y=kit.width()*0.5,kit.height()*0.86
+        if pad then
+            kit.hints({{"btn_dpad_right","Offer"}},x+58,y)
+        else
+            local text=rules.config.keys.interact.."  -  Offer"
+            local size=kit.draw.cap_size(18,"heavy")
+            for _,d in ipairs({{-1,-1},{1,-1},{-1,1},{1,1},{0,0}}) do
+                local ink=if d[1]==0 then 255 else 0
+                kit.text(text,x+d[1],y+d[2],{size=size,face="heavy",align="center",capline=true,
+                    color={ink,ink,ink,255}})
+            end
+        end
+    end
+    local function render(dt)
+        local input=vise.input
+        if input.is_down(2) or input.is_down(rules.config.keys.interact) or input.is_down("W")
+            or input.is_down("A") or input.is_down("S") or input.is_down("D") then
+            pad=false
+        elseif input.pad_is_down("LT") or input.pad_is_down("DPAD_RIGHT")
+            or math.abs(input.pad_axis("LX"))>0.35 or math.abs(input.pad_axis("LY"))>0.35 then
+            pad=true
+        elseif not input.pad_connected() then pad=false end
+        local handle=kit.hud(draw)
+        local ok=pcall(kit.tick,dt)
+        handle:remove()
+        if not ok then error("cue unavailable") end
+    end
+    function api.hint(dt)
+        if available and not pcall(render,dt) then
+            available=false
+            log("offer cue unavailable / menu input unaffected")
+        end
+    end
     local output=buffer.create(16)
     local previous,nextLog=nil,0
     function api.clear()
@@ -51,7 +89,7 @@ function M.new(game,rules,position,log)
         local function choose(row)
             if menu==token and not token.choice then token.choice=row end
         end
-        local ok,opened=pcall(game.menu,{if requested then "Accept request" else "Offer prism","Leave"},{
+        local ok,opened=pcall(game.menu,{if requested then "Accept request" else "Offer "..rules.config.itemName,"Leave"},{
             highlight=1,on_select=choose,on_cancel=function() choose(2) end,
         })
         if not ok or not opened then menu=nil; log("offer list unavailable"); return false end

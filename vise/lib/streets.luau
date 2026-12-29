@@ -1,7 +1,7 @@
 -- Pure gameplay rules. Distances use world units and times use seconds.
 local M = {}
 M.config = {
-    profile = "slot1", item = "prism", stock = 12, credits = 45, xp = 25,
+    profile = "slot1", item = "prism", itemName = "Weed", stock = 12, credits = 45, xp = 25,
     refusal = 0.24, signal = 0.08, cooldown = 1.4, limit = 8,
     range = 3, requestDelay = 3,
     keys = {mark="F8", interact="E", stop="X", status="K", routes="J", dev="F7"},

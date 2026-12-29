@@ -67,7 +67,7 @@ function M.panel(rules,config,apply)
             page.hint="Left / Right level    Enter review"
             page.rows={
                 {title="Set level",detail=c.tiers[tier].."  "..level,action="level",value=level,summary=c.tiers[tier].."  "..level},
-                {title="Refill prism",detail=tostring(c.stock),action="refill",summary="Refill"},
+                {title="Refill "..c.itemName,detail=tostring(c.stock),action="refill",summary="Refill"},
             }
             local any=false
             for i,name in ipairs(c.tiers) do

@@ -44,7 +44,7 @@ for (const [,name,sig] of calls) {
   assert(types.includes('"'+name+'"'),name)
   assert(examples.includes('"'+name+'", "'+sig+'"') || interaction.get(name)===sig, name+' signature')
 }
-for(const [file,method] of [['world_nav','WorldNav.add_radius_blip'],['world_nav','WorldNav.remove_blip']])
+for(const [file,method] of [['ui_kit','UI.tick'],['ui_kit','UI.hud'],['ui_kit','UI.hints'],['ui_kit','UI.text'],['world_nav','WorldNav.add_radius_blip'],['world_nav','WorldNav.remove_blip']])
   assert(sdk('scripts/lib/'+file+'.luau').includes('function '+method+'('),method)
 const methods = new Set([...source.matchAll(/(?<!\.)\b(game|game\.phone|map|map\.destination|phone)\.(\w+)(?=\(|,)/g)].map(m=>
   ({game:'GameUI','game.phone':'phone',map:'map',phone:'PhoneComms','map.destination':'destination'})[m[1]]+'.'+m[2]))
