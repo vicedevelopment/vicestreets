@@ -38,7 +38,18 @@ local failWrite=false
 local generation = 1
 local textReady=true
 local tile,paints,labels,overlay,hudReady,phoneOpen=nil,{},{},0,true,false
+local thread,commands,queue,registered={},"",nil,false
+local historyKey="connect_"..key
+store[historyKey]={{from="contact",text="Old message"},{from="player",text="Start shift"}}
+local function bubble(from,body) table.insert(thread,{from=from,text=body}) end
 local bridge={
+    contact_add=function(name,title)
+        assert(name=="Connect" and title=="Vice Streets")
+        registered=true
+        return 51
+    end,
+    contact_remove=yes,
+    contact_poll=noop,
     is_open=function() return phoneOpen end,
     screen_rect=function() return 0.775,0.445,0.175,0.485 end,
     screen_state=function() return {home_active=phoneOpen,overlay_token=overlay} end,
@@ -56,6 +67,7 @@ local vise={
     storage={
         get=function(k) return clone(store[k]) end,
         set=function(k,v)
+            if k==historyKey then store[k]=clone(v); return true end
             assert(k==key or k=="corners")
             if failWrite then return false end
             store[k]=clone(v); writes+=1; return true
@@ -86,9 +98,23 @@ local vise={
             if name=="ENTITY::IS_ENTITY_A_PED" then return invalid~="prop" end
             if name=="PED::IS_PED_A_PLAYER" then return invalid=="player" end
             if name=="PED::IS_PED_HUMAN" then return invalid~="animal" end
+            if name=="VISE::_SMS_SEND" then
+                assert(registered and args[1]==51)
+                bubble(if args[3]==1 then "player" else "contact",buffer.readstring(args[2],0,buffer.len(args[2])-1))
+                return #thread
+            end
+            if name=="VISE::_SMS_SET_REPLIES" then
+                assert(args[1]==51)
+                commands=buffer.readstring(args[2],0,buffer.len(args[2])-1)
+                return 1
+            end
+            if name=="VISE::_SMS_POLL_REPLY" then
+                if args[2]==-3 and queue then local pick=queue;queue=nil;return pick end
+                return -1
+            end
             if name=="VISE::_PHONE_NOTIFY" then
                 local function decode(b) return buffer.readstring(b,0,buffer.len(b)-1) end
-                assert(args[1]==42 and decode(args[2])=="Connect" and decode(args[3])=="Connect")
+                assert(args[1]==51 and decode(args[2])=="Connect" and decode(args[3])=="Connect")
                 assert(args[5]==1 and args[6]==0 and args[7]==3500)
                 return delivered(decode(args[4]))
             end
@@ -140,11 +166,24 @@ function modules.game_ui.prompt_on(h,text,at,press)
     return prompt
 end
 local function require(name) return assert(modules[name],name) end
+local mockContact
 modules.phone_comms={
-    contact=function(c) assert(c.name=="Connect" and c.callable==false and c.textable);return c end,
+    contact=function(c)
+        assert(c.name=="Connect" and c.callable and c.textable)
+        c.native_id=bridge.contact_add(c.name,c.subtitle)
+        function c:send_reply(text) bubble("player",text); self.on_reply(text) end
+        mockContact=c
+        return c
+    end,
     send_sms=function(c,text,opts)
-        assert(c.name=="Connect" and opts.style=="sms" and not opts.vibrate)
-        delivered(text)
+        bubble("contact",text)
+        if opts.replies then
+            c.rows=opts.replies
+            local names={}
+            for _,row in ipairs(c.rows) do table.insert(names,row.label) end
+            commands=table.concat(names,"\n")
+        end
+        if not opts.silent then delivered(text) end
         return true
     end,
 }
@@ -154,6 +193,7 @@ local function step(k,dt)
     local elapsed=dt or 0.1
     clock+=elapsed
     pressed=k
+    if mockContact and queue then mockContact.on_reply(mockContact.rows[queue+1].id);queue=nil end
     for _,tick in ipairs(ticks) do tick(elapsed) end
     labels={}
     if hudReady then for _,paint in ipairs(paints) do paint() end end
@@ -165,11 +205,28 @@ end
 local function shows(s) assert(#sms>0 and string.find(sms[#sms],s,1,true),tostring(sms[#sms]).." expected "..s) end
 step()
 assert(writes==0 and #sms==0 and count()==1 and not waypoint)
+assert(registered and thread[1].text=="Old message" and thread[2].from=="player")
+assert(string.find(commands,"Start shift",1,true))
+local function reply(n)
+    queue=n
+    step()
+    assert(not queue)
+    return thread[#thread].text
+end
+assert(string.find(reply(0),"Off shift",1,true))
+assert(string.find(reply(2),"Outside",1,true))
+assert(writes==0 and #sms==0)
 step("K")
 shows("Unknown / 260 XP to Hustler")
 for _=1,45 do step("K") end
 assert(#sms==1)
 pos.x=997
+assert(string.find(reply(2),"Hustler required",1,true))
+assert(string.find(reply(1),"Choose a waypoint",1,true))
+assert(commands=="GPS Unknown\nBack" and not string.find(commands,"Hustler"))
+assert(string.find(reply(0),"Waypoint: Unknown area",1,true) and waypoint.x==500)
+waypoint=nil
+assert(string.find(reply(3),"Waypoint: Unknown area",1,true) and waypoint.x==500)
 step("J")
 shows("Waypoint: Unknown area")
 assert(waypoint.x==500 and waypoint.y==1 and waypoint.z==2)
@@ -182,6 +239,9 @@ pos.x=500
 step("F8",4)
 shows("225 m")
 candidate=false
+assert(string.find(reply(2),"Shift started",1,true) and string.find(commands,"End shift",1,true))
+assert(string.find(reply(2),"Shift ended",1,true))
+assert(#store[historyKey]<=12 and writes==0)
 step("E",4)
 shows("Shift started")
 step("E",4)
@@ -440,6 +500,8 @@ if access then
     assert(overlay==0)
     print("PASS: masked local gate, relock, cancel, confirmation, level gates, selected GPS, refill, failed write and resets")
 end
+assert(#store[historyKey]<=12)
+print("PASS: native contact, silent history replay, reply dispatch, guarded start and stop, nearest route")
 pressed="unload"
 for _,f in ipairs(callbacks) do f("reload") end
 assert(#blocked==0,blocked[1])

@@ -1,9 +1,7 @@
--- Event texts stay in the helper's session thread. No calls, replies or app.
 local M = {}
 local icon = "vicestreets/corner.png"
-function M.new(game,phone,log)
+function M.new(game,connect,log)
     local api = {}
-    local sender = phone.contact({id="vicestreets_connect",name="Connect",callable=false,textable=true})
     local map = game.map
     local generation,row,sprite,style,category
     local pins,nextTry = {},0
@@ -28,11 +26,12 @@ function M.new(game,phone,log)
     end
 
     function api.display(now)
+        connect.bind(now)
         if now < nextSend then return end
         while #messages>0 do
             local item = table.remove(messages,1)
             if now-item.at > 7 then continue end
-            local ok,sent,why = pcall(phone.send_sms,sender,item.body,{style="sms",seconds=3.5,vibrate=false})
+            local ok,sent,why = pcall(connect.deliver,item.body,false)
             nextSend = now+3.5
             if not ok or not sent then
                 log("phone notice declined: "..tostring(why or sent))

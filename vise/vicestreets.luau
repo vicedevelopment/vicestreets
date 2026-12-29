@@ -1,11 +1,10 @@
--- Vice Streets | offline VISE 0.9.10 | alpha.6
+-- Vice Streets | offline VISE 0.9.10 | alpha.7
 local rules = require("streets")
 local game = require("game_ui")
 local c = rules.config
 local keys = c.keys
 local function log(s) vise.log("Vice Streets: "..s) end
 local phone = require("phone_comms")
-local ui = require("streets_ui").new(game,phone,log)
 local key = "profile_"..c.profile.."_"..c.item
 local saved = rules.profile(vise.storage.get(key))
 local dev = if c.development then require("streets_dev") else nil
@@ -27,8 +26,34 @@ end
 
 local shift = rules.new(stats,saveProfile,math.random)
 
+local choosingArea=false
+local function replies()
+    if choosingArea then
+        local rows={}
+        for _,i in ipairs(rules.unlocked(zones,stats)) do
+            table.insert(rows,{id="gps"..i,label="GPS "..c.tiers[i]})
+        end
+        table.insert(rows,{id="status",label="Back"})
+        return rows
+    end
+    local active=shift.active()
+    local choices={
+        {id="status",label="Status"},
+        {id="areas",label="Areas"},
+        {id=if active then "stop" else "start",label=if active then "End shift" else "Start shift"},
+        {id="nearest",label="Nearest GPS"},
+    }
+    return choices
+end
+
+local historyKey=if saved==stats then "connect_"..key else nil
+local connect=require("streets_connect").new(phone,log,historyKey,replies)
+local ui=require("streets_ui").new(game,connect,log)
+local replying=false
+
 local function notify(s,topic)
     log(s)
+    if replying and connect.deliver(s,true) then return end
     ui.notice(s,time,topic)
 end
 
@@ -86,7 +111,8 @@ local function route(pos)
 end
 
 local function status()
-    notify((if stats ~= saved then "TEST " else "")..rules.progress(stats).." / "..stats.stock.." "..c.item.." / $"..stats.credits,"status")
+    local state=if shift.active() then "On shift" else "Off shift"
+    notify((if stats ~= saved then "TEST " else "")..rules.progress(stats).." / "..state.." / "..stats.stock.." "..c.item.." / $"..stats.credits,"status")
 end
 
 local function applyChange(action,value)
@@ -124,12 +150,45 @@ local function outside()
     return "No unlocked corners assigned"
 end
 
+local function start(id)
+    if shift.active() then status(); return end
+    if not id then notify("Outside an area. Choose Nearest GPS in Connect."); return end
+    if not shift.check(id) then
+        notify(c.tiers[id].." required. Choose Nearest GPS for an unlocked area.")
+    elseif time<nextContact then notify("Wait a moment before starting again.")
+    elseif stats.stock==0 and not shift.refill(id) then notify("Refill failed")
+    elseif shift.start(id) then
+        notify("Shift started / "..zones[id].radius.." m / Close phone. Focus a pedestrian within "..c.range.." m.","shift")
+    else notify("Shift unavailable") end
+end
+
+local function handleReply(action,pos,id)
+    if action=="start" then start(id)
+    elseif action=="stop" and shift.active() then
+        finish()
+        notify("Shift ended","shift")
+    elseif action=="nearest" then route(pos)
+    elseif action=="areas" then
+        local list={}
+        for _,i in ipairs(rules.unlocked(zones,stats)) do
+            table.insert(list,c.tiers[i].." "..rules.distance(pos,zones[i]).." m")
+        end
+        choosingArea=#list>0
+        notify(if choosingArea then "Choose a waypoint. "..table.concat(list," / ") else "No unlocked areas marked.")
+    elseif string.match(action,"^gps[1-5]$") then
+        local i=tonumber(string.sub(action,4))
+        if not table.find(rules.unlocked(zones,stats),i) then status() else navigate(i,pos) end
+    else status() end
+end
+
 local phoneWarning=false
 local function update()
     if vise.gameui.available() then ui.update() end
+    local action=connect.take()
     local player = vise.native.call("PLAYER::PLAYER_PED_ID","->h")
     local pos = position(player)
     if player ~= actor or not pos then
+        action=nil
         app.hide()
         finish()
     end
@@ -142,7 +201,7 @@ local function update()
         if not phoneWarning then log("phone unavailable: "..tostring(inPhone)); phoneWarning=true end
         inPhone=false
     end
-    if not inPhone and shift.active() and vise.input.just_pressed(keys.stop) then
+    if not action and not inPhone and shift.active() and vise.input.just_pressed(keys.stop) then
         finish()
         notify("Shift ended","shift")
         return
@@ -164,6 +223,14 @@ local function update()
         notify("Back inside / shift resumed","border")
     elseif boundary == "edge" then
         notify("Near the border / "..meters.." m to the edge","border")
+    end
+    if action then
+        clearContact()
+        replying=true
+        local ok=pcall(handleReply,action,pos,id)
+        replying,choosingArea=false,false
+        if not ok then log("Connect action unavailable"); status() end
+        return
     end
     if inPhone then clearContact(); return end
     if dev and vise.input.just_pressed(keys.dev) then
@@ -192,17 +259,11 @@ local function update()
         return
     end
     if not eligible then
-        if interact then notify(c.names[id].." / "..c.tiers[id].." required") end
+        if interact then start(id) end
         return
     end
     if not shift.active() then
-        if interact and time >= nextContact then
-            if stats.stock == 0 then
-                notify(if shift.refill(id) then "Stock restored" else "Refill failed")
-            elseif shift.start(id) then
-                notify("Shift started / "..zones[id].radius.." m / Focus a pedestrian / "..keys.stop.." End","shift")
-            end
-        end
+        if interact then start(id) end
         return
     end
     if time < nextContact then return end
@@ -240,10 +301,10 @@ end
 
 vise.on_unload(function() app.hide(); finish() end)
 local mapRetry, warned = 0,false
-log("alpha.6 loaded / Connect notifications")
+log("alpha.7 loaded / Connect notifications")
 vise.on_tick(function(dt)
     time += dt
-    if not vise.native.available() then app.hide(); finish(); return end
+    if not vise.native.available() then connect.take(); app.hide(); finish(); return end
     local ok,err = pcall(update)
     if not ok then
         app.hide()
