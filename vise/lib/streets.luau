@@ -3,7 +3,8 @@ local M = {}
 M.config = {
     profile = "slot1", item = "prism", stock = 12, credits = 45, xp = 25,
     refusal = 0.24, signal = 0.08, cooldown = 1.4, limit = 8,
-    range = 3, requestDelay = 3, model = "a_m_y_skater_01",
+    range = 3, requestDelay = 3,
+    keys = {mark="F8", interact="E", stop="X", status="K"},
     allowMark = true, radius = 12, height = 4,
     names = {"Palm Pier", "Orchid Row", "Solar Plaza", "Indigo Bay", "Crown Heights"},
     tiers = {"Rookie", "Local", "Regular", "Icon", "Legend"},

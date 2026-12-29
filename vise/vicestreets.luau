@@ -1,6 +1,5 @@
 -- Vice Streets | VISE offline single-player entry
 local rules = require("streets")
-local director = require("npc_director").Director.new({default_cleanup_mode="delete"})
 local c = rules.config
 local key = "profile_"..c.profile.."_"..c.item
 local stats = rules.profile(vise.storage.get(key))
@@ -10,7 +9,8 @@ local shift = rules.new(stats, function(value)
 end, math.random)
 
 local time, untilTime, pulse, nextContact = 0,0,0,0
-local phone, busy, dirty = false,false,false
+local phone = false
+local scanAt, probe = 0,0
 local prompt, message = "", ""
 local actor, contact, since, ticket
 local function notify(s)
@@ -19,11 +19,7 @@ end
 
 local function finish()
     shift.stop()
-    contact, since, ticket, busy = nil,nil,nil,false
-    if dirty then
-        director:cleanup("delete")
-        dirty = false
-    end
+    contact, since, ticket = nil,nil,nil
 end
 
 local function position(ped)
@@ -49,20 +45,22 @@ local function mark(pos)
     notify(c.names[#zones].." marked")
 end
 
-local function spawn(z)
-    dirty, busy = true,true
-    director:spawn_async({
-        model=c.model, x=z.x+1.5, y=z.y, z=z.z, heading=0,
-        snap_ground=true, behavior="none", tag="streets"
-    },function(ped,err)
-        busy = false
-        contact = ped
-        if not ped then
-            vise.log("Vice Streets: "..tostring(err))
-            notify("Contact unavailable")
-            shift.stop()
-        end
-    end)
+-- Offset the query so the player is outside its search radius.
+-- Rotate through eight overlapping search circles, then recheck distance.
+local function nearby(pos,id)
+    local out = buffer.create(16)
+    local angle = probe * math.pi/4
+    probe = (probe+3)%8
+    local r = c.range*0.62
+    local found = vise.native.call("PED::GET_CLOSEST_PED","v3,f32,b,b,buf,b,b,b,b->b",
+        pos.x+r*math.cos(angle),pos.y+r*math.sin(angle),pos.z,
+        r*0.98,true,true,out,false,false,false,false)
+    if not found then return nil end
+    local candidate = buffer.readstring(out,0,16)
+    if candidate == actor then return nil end
+    local at = position(candidate)
+    if at and rules.corner(zones,at) == id and rules.near(pos,at) then return candidate end
+    return nil
 end
 
 local function update(dt)
@@ -102,24 +100,22 @@ local function update(dt)
         return
     end
     if vise.input.just_pressed(88) then finish(); return end
-    director:tick(dt)
-    if not shift.active() then finish(); return end
-    if not contact then
-        if not busy and time >= nextContact then spawn(zones[id]) end
-        prompt = "Waiting for contact   X   End"
-        return
-    end
-    local npc = position(contact)
-    if not npc or rules.corner(zones,npc) ~= id then
-        finish()
-        notify("Contact left")
-        return
-    end
-    if not rules.near(pos,npc) then
-        since, ticket = nil,nil
-        shift.cancel()
-        prompt = "Approach corner contact   X   End"
-        return
+    local npc = contact and position(contact)
+    if not npc or rules.corner(zones,npc) ~= id or not rules.near(pos,npc) then
+        if contact then
+            shift.cancel()
+            contact, since, ticket = nil,nil,nil
+        end
+        if time >= scanAt and time >= nextContact then
+            scanAt = time+0.12
+            contact = nearby(pos,id)
+        end
+        if not contact then
+            prompt = "Walk near a pedestrian   X   End"
+            if interact then notify("No nearby contact yet") end
+            return
+        end
+        vise.log("Vice Streets: nearby contact found")
     end
     since = since or time
     if not ticket and time-since >= c.requestDelay then
@@ -134,8 +130,7 @@ local function update(dt)
     if accepted then pulse = time+0.6 end
     nextContact = time+c.cooldown
     ticket, since, contact = nil,nil,nil
-    director:cleanup("delete")
-    dirty = false
+
 end
 
 local failed = false

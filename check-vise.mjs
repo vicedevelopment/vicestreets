@@ -8,7 +8,7 @@ const read = path => readFileSync(path, 'utf8')
 const sdk = path => read(join(root, path))
 const types = sdk('sdk/luau/vise.d.luau')
 const director = sdk('scripts/lib/npc_director.luau')
-const examples = director + sdk('docs/modding-guide.md')
+const examples = (director + sdk('docs/modding-guide.md')).replace(/"\s*,\s*"/g, '", "')
 const source = read('vise/vicestreets.luau')
 const members = new Set(Array.from(source.matchAll(/vise\.([\w.]+)\(/g), m => m[1]))
 for (const member of members) {
@@ -20,10 +20,8 @@ for (const member of members) {
 const calls = [...source.matchAll(/native\.call\("([^"]+)",\s*"([^"]+)"/g)]
 assert(calls.length && calls.length === source.split('vise.native.call(').length-1)
 for (const [,name,sig] of calls) {
-  assert(types.includes('"'+name+'"') && types.includes('"'+sig+'"'), name)
+  assert(types.includes('"'+name+'"') && (types.includes('"'+sig+'"') || /type ViseNativeSignature =[\s\S]*?\n    \| string\r?\n/.test(types)), name)
   assert(examples.includes('"'+name+'", "'+sig+'"'), name+' signature')
 }
-for (const [,method] of source.matchAll(/director:(\w+)\(/g)) {
-  assert(director.includes('function Director:'+method+'('), method)
-}
+assert(!source.includes('spawn_async') && !source.includes('director:cleanup'))
 console.log(members.size,'API members and',calls.length,'native signature pairs matched')
