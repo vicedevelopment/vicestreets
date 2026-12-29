@@ -31,10 +31,16 @@ suite = read(root/'tests/adapter.luau')
 assert suite.count('-- LOAD ENTRY') == 1
 with TemporaryDirectory() as tmp:
     file = Path(tmp)/'adapter.luau'
-    file.write_text(suite.replace('-- LOAD ENTRY',modules+'\ndo\n'+read(entry)+'\nend'), encoding='utf8')
+    normal = suite.replace('-- LOAD ENTRY',modules+'\ndo\n'+read(entry)+'\nend')
+    file.write_text(normal, encoding='utf8')
     run('luau',file)
     if 'development = false,' in modules:
         # Exercise the developer variant without changing the working tree.
         dev = file.read_text(encoding='utf8').replace('development = false,','development = true,',1)
         file.write_text(dev,encoding='utf8')
         run('luau',file)
+        # Simulate an owner-provided local setting only in the temporary test.
+        for variant in (normal,dev):
+            configured=variant.replace('password=nil,','password=string.rep(tostring(math.random(1,9)),5),',1)
+            file.write_text(configured,encoding='utf8')
+            run('luau',file)

@@ -15,10 +15,17 @@ local zones = rules.layout(vise.storage.get(cornerKey) or {})
 local time, nextContact = 0,0
 local focus
 local actor,contact,since,ticket
-local shift = rules.new(stats,function(value)
+local function saveProfile(value)
     if stats ~= saved then return true end
     return vise.storage.set(key,value)
-end,math.random)
+end
+
+local function saveCorners(value)
+    if stats ~= saved then return true end
+    return vise.storage.set(cornerKey,value)
+end
+
+local shift = rules.new(stats,saveProfile,math.random)
 
 local function notify(s,topic)
     log(s)
@@ -40,10 +47,7 @@ local function finish()
 end
 
 local function mark(index,pos)
-    local updated,err = rules.edit(zones,index,pos,function(value)
-        if stats ~= saved then return true end
-        return vise.storage.set(cornerKey,value)
-    end)
+    local updated,err = rules.edit(zones,index,pos,saveCorners)
     if not updated then notify(err); return end
     zones = updated
     local title = c.names[index]..(if stats == saved then " marked" else " (test)")
@@ -85,8 +89,33 @@ local function status()
     notify((if stats ~= saved then "TEST " else "")..rules.progress(stats).." / "..stats.stock.." "..c.item.." / $"..stats.credits,"status")
 end
 
-local app = require("streets_phone").new(game,rules,require("streets_config"),require("streets_view"),{
+local function applyChange(action,value)
+    if not dev or shift.active() then return false,"End the shift first" end
+    if action=="reset" then
+        local updated,err=rules.edit(zones,value,nil,saveCorners)
+        if not updated then return false,err end
+        for i=1,#c.names do zones[i]=updated[i] end
+        ui.discard("mark")
+        ui.discard("route")
+    else
+        local copy=table.clone(stats)
+        if action=="level" and type(value)=="number" and value%1==0 and value>=1 and value<=20 then
+            copy.xp=rules.threshold(value)
+        elseif action=="refill" then
+            copy.stock=c.stock
+        else return false,"Invalid change" end
+        if not saveProfile(copy) then return false,"Profile save failed" end
+        stats.xp,stats.stock=copy.xp,copy.stock
+        ui.discard("status")
+        ui.discard("unlock")
+    end
+    return true
+end
+
+local config=require("streets_config")
+local app = require("streets_phone").new(game,rules,config,require("streets_view"),{
     route=navigate,status=status,log=log,
+    panel=if dev then dev.panel(rules,config,applyChange) else nil,
 })
 
 local function outside()

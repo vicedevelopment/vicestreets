@@ -34,7 +34,9 @@ local function clone(value)
     for k,v in pairs(value) do copy[k]=clone(v) end
     return copy
 end
+local failWrite=false
 local generation = 1
+local textReady=true
 local tile,paints,labels,overlay,hudReady,phoneOpen=nil,{},{},0,true,false
 local bridge={
     is_open=function() return phoneOpen end,
@@ -55,6 +57,7 @@ local vise={
         get=function(k) return clone(store[k]) end,
         set=function(k,v)
             assert(k==key or k=="corners")
+            if failWrite then return false end
             store[k]=clone(v); writes+=1; return true
         end,
     },
@@ -100,6 +103,7 @@ local vise={
         on_hud=function(f) table.insert(paints,f) end,
         draw_rect=noop,draw_line=noop,
         draw_text_px=function(x,y,text)
+            if not textReady then return false end
             table.insert(labels,text)
             return true
         end,
@@ -288,6 +292,8 @@ modules.streets_config.showHud=true
 phoneOpen=true
 tile.on_open(99)
 step("ENTER")
+local access=modules.streets.config.development and modules.streets_config.password~=nil
+assert((table.find(labels,"Vice Streets Admin")~=nil)==access)
 assert(overlay==99 and table.find(labels,"Unknown area") and not table.find(labels,"Hustler area"))
 local _,_,left=modules.streets.rank(store[key])
 assert(table.find(labels,left.." XP to Hustler"))
@@ -317,6 +323,123 @@ step("ENTER")
 assert(overlay==0 and writes==before)
 hudReady=true
 phoneOpen=false
+if access then
+    local secret=modules.streets_config.password
+    local function has(s) assert(table.find(labels,s),"missing "..s) end
+    local function enter()
+        phoneOpen=true
+        tile.on_open(99)
+        step()
+        has("Vice Streets Admin")
+        step("UP")
+        step("ENTER")
+        has("Password")
+    end
+    local function login()
+        for i=1,#secret do
+            step(string.byte(string.upper(secret),i))
+            has(string.rep("*",i))
+        end
+        step("ENTER")
+        has("Set level")
+    end
+    local function confirm()
+        step("ENTER")
+        has("Cancel")
+        has("1 / 2")
+        step("DOWN")
+        has("2 / 2")
+        step("ENTER")
+    end
+    enter()
+    step("ENTER")
+    has("Incorrect password")
+    assert(before==writes)
+    login()
+    step("RIGHT")
+    step("ENTER")
+    step("ENTER")
+    has("Cancelled")
+    assert(before==writes)
+    -- The confirmation selection has to render successfully first.
+    step("ENTER")
+    textReady=false
+    step("DOWN")
+    step("ENTER")
+    assert(writes==before)
+    step("ENTER",0.7)
+    assert(overlay==0 and writes==before)
+    textReady=true
+    enter()
+    login()
+    local start=modules.streets.level(store[key])
+    for _=start,8 do step("pad_DPAD_RIGHT") end
+    has("Regular  9")
+    confirm()
+    has("Regular")
+    assert(writes==before+1 and count()==3 and store[key].xp==modules.streets.threshold(9))
+    local rep=store[key].xp
+    for _=1,10 do step("LEFT") end
+    has("Unknown  1")
+    confirm()
+    assert(count()==1 and store[key].xp==0)
+    for _=1,8 do step("RIGHT") end
+    confirm()
+    assert(count()==3 and store[key].xp==rep)
+    before+=2
+    step("BACKSPACE")
+    has("Hustler area")
+    step("DOWN")
+    step("ENTER")
+    assert(waypoint.x==1000)
+    step("BACKSPACE")
+    assert(overlay==0)
+    phoneOpen=false
+    step("E",4)
+    enter()
+    login()
+    step("DOWN")
+    step("ENTER")
+    has("End the shift first")
+    assert(writes==before+1)
+    phoneOpen=false
+    step()
+    step("X",4)
+    enter()
+    login()
+    step("DOWN")
+    confirm()
+    assert(writes==before+2 and store[key].stock==12)
+    step("DOWN")
+    step("DOWN")
+    step("DOWN")
+    step("ENTER")
+    has("Reset Hustler")
+    step("DOWN")
+    -- Close before committing. No pending action can survive reentry.
+    phoneOpen=false
+    step("ENTER")
+    assert(overlay==0 and writes==before+2)
+    enter()
+    login()
+    for _=1,3 do step("DOWN") end
+    failWrite=true
+    confirm()
+    has("Corner save failed")
+    assert(writes==before+2 and count()==3)
+    failWrite=false
+    for _=1,3 do step("DOWN") end
+    confirm()
+    assert(writes==before+3 and count()==2 and not store.corners[2] and store.corners[3].x==1550)
+    step("UP")
+    confirm()
+    assert(writes==before+4 and count()==0 and store[key].xp==rep)
+    step("BACKSPACE")
+    has("No areas marked")
+    step("BACKSPACE")
+    assert(overlay==0)
+    print("PASS: masked local gate, relock, cancel, confirmation, level gates, selected GPS, refill, failed write and resets")
+end
 pressed="unload"
 for _,f in ipairs(callbacks) do f("reload") end
 assert(#blocked==0,blocked[1])

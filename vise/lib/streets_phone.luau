@@ -6,6 +6,7 @@ local function pressed(key,pad)
 end
 
 function M.new(game,rules,config,view,actions)
+    local panel = actions.panel
     local bridge = vise.gameui.phone
     local api = {}
     local tile,generation,launch,model,claim,drawn
@@ -15,6 +16,7 @@ function M.new(game,rules,config,view,actions)
     local c = rules.config
 
     function api.close()
+        if panel then panel.lock() end
         local owned = claim or launch
         launch,claim,drawn,model = nil,nil,nil,nil
         index,note = 1,""
@@ -82,7 +84,7 @@ function M.new(game,rules,config,view,actions)
             table.insert(rows,{title=c.names[id],detail=rules.distance(pos,zones[id]).." m",id=id})
         end
         if #rows==0 then table.insert(rows,{title="No areas marked",detail=c.keys.mark.." to mark"}) end
-        return {
+        local page = {
             shift=if active then "ON SHIFT" else "OFF SHIFT",rank=rank,
             progress=if target then left.." XP to "..target else "Top rank",
             level="LV "..rules.level(p),fraction=fraction,stock=p.stock.." "..c.item,
@@ -90,6 +92,8 @@ function M.new(game,rules,config,view,actions)
             heading="SET WAYPOINT",rows=rows,hint="Up / Down    Enter select    Backspace",
             note=if note~="" then note else p.xp.." XP    /    "..p.refused.." declined",
         }
+        if panel then panel.decorate(page,p,zones) end
+        return page
     end
 
     local function present(page)
@@ -127,15 +131,25 @@ function M.new(game,rules,config,view,actions)
         end
         if state.overlay_token~=claim or time-touched>60 then api.close(); return true end
         if time-painted>0.6 or not vise.ui.available() then unavailable(); return true end
-        if pressed("BACKSPACE","B") then api.close(); return true end
+        if pressed("BACKSPACE","B") then
+            if panel and panel.back(p) then
+                touched,note,index=time,"",1
+                present(dashboard(p,zones,pos,active))
+            else api.close() end
+            return true
+        end
         if drawn~=model then return true end
         local page=dashboard(p,zones,pos,active)
+        local submit=pressed("ENTER","A")
         local up=pressed("UP","DPAD_UP")
-        if up or pressed("DOWN","DPAD_DOWN") then
+        local changed=panel and panel.input(page.rows[index],index,p,active,submit)
+        if changed then
+            touched,note,index=time,"",changed
+        elseif up or pressed("DOWN","DPAD_DOWN") then
             local delta=if up then -1 else 1
             index=(index+delta-1)%#page.rows+1
             touched,note=time,""
-        elseif pressed("ENTER","A") then
+        elseif submit then
             touched=time
             local row=page.rows[index]
             if row and row.id then
