@@ -44,14 +44,14 @@ for (const [,name,sig] of calls) {
   assert(types.includes('"'+name+'"'),name)
   assert(examples.includes('"'+name+'", "'+sig+'"') || interaction.get(name)===sig, name+' signature')
 }
-for(const [file,method] of [['ui_kit','UI.tick'],['ui_kit_pieces','UI.label'],['world_nav','WorldNav.add_radius_blip'],['world_nav','WorldNav.remove_blip']])
+for(const [file,method] of [['world_nav','WorldNav.add_radius_blip'],['world_nav','WorldNav.remove_blip']])
   assert(sdk('scripts/lib/'+file+'.luau').includes('function '+method+'('),method)
 const methods = new Set([...source.matchAll(/(?<!\.)\b(game|game\.phone|map|map\.destination|phone)\.(\w+)(?=\(|,)/g)].map(m=>
   ({game:'GameUI','game.phone':'phone',map:'map',phone:'PhoneComms','map.destination':'destination'})[m[1]]+'.'+m[2]))
 for(const method of methods) assert(facade.includes('function '+method+'('),method)
 assert(methods.has('destination.set_coords') && methods.has('map.row') && methods.has('map.poi'))
 assert(methods.has('PhoneComms.contact') && methods.has('PhoneComms.send_sms'))
-assert(!/vise\.subtitle\.|gameui\.(save_|page|notice)|game\.(menu|hint)|spawn_async|open_thread|_ADD_TEXT_MESSAGE|_SMS_CLEAR_THREAD/.test(source))
-assert(methods.has("phone.app") && source.includes("kit.label") && !source.includes("vise.gameui.prompt("))
+assert(!/vise\.subtitle\.|gameui\.(save_|page|notice)|game\.hint|spawn_async|open_thread|_ADD_TEXT_MESSAGE|_SMS_CLEAR_THREAD/.test(source))
+assert(methods.has("phone.app") && methods.has("GameUI.menu") && !source.includes("kit.label") && !source.includes("vise.gameui.prompt("))
 for (const icon of ['corner','phone']) assert(existsSync(join(dir,'vicestreets',icon+'.png')))
 console.log(members.size,'SDK members,',methods.size,'facade methods and',calls.length,'native signature pairs matched')

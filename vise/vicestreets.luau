@@ -1,4 +1,4 @@
--- Vice Streets | offline VISE 0.9.10 | alpha.9
+-- Vice Streets | offline VISE 0.9.10 | alpha.10
 local rules = require("streets")
 local game = require("game_ui")
 local c = rules.config
@@ -137,7 +137,7 @@ local function applyChange(action,value)
     return true
 end
 
-local function start(id,pos)
+local function start(id,pos,keyboard)
     if shift.active() then status(); return end
     if not id or not shift.check(id) then
         local reason=if id then c.tiers[id].." required." else "Outside an area."
@@ -147,7 +147,8 @@ local function start(id,pos)
     elseif time<nextContact then notify("Wait a moment before starting again.")
     elseif stats.stock==0 and not shift.refill(id) then notify("Refill failed")
     elseif shift.start(id) then
-        notify("Shift started / "..zones[id].radius.." m. Focus within "..c.range.." m. Offer prism: "..keys.interact.." or D-pad Right.","shift")
+        local hint=if keyboard then keys.interact.." opens offers." else "Open the offer list."
+        notify("Shift started / "..zones[id].radius.." m. Focus within "..c.range.." m. "..hint,"shift")
     else notify("Shift unavailable") end
 end
 
@@ -261,33 +262,36 @@ local function update()
     end
     local interact = vise.input.just_pressed(keys.interact)
     if not eligible or not shift.active() then
-        if interact then start(id,pos) end
+        if interact then start(id,pos,true) end
         return
     end
     if time < nextContact then return end
-    local ped,reason = focus.current(actor,pos,zones,id,time)
-    if not ped and contact and focus.gap(reason,time) then
-        shift.cancel()
-        ticket,since=nil,time
-        return
-    end
-    if ped ~= contact then
-        clearContact()
-        contact,since = ped,time
-    end
-    if not ped then
-        if interact then
-            notify(if reason=="outside shift area" then "Both of you need to be inside the area."
-                else "Focus a pedestrian on foot within "..c.range.." m.","contact")
+    local ped=contact
+    if focus.pending() then
+        local result=focus.poll(actor,pos,zones,id,time)
+        if result=="wait" then return end
+        if result~="accept" then clearContact(); return end
+    else
+        local reason
+        ped,reason=focus.current(actor,pos,zones,id,time)
+        local changed=contact and contact~=ped
+        if ped~=contact then
+            clearContact()
+            contact,since=ped,time
         end
-        return
-    end
-    local offer=interact or vise.input.pad_just_pressed("DPAD_RIGHT")
-    local picked = focus.pick(ped,offer)
-    if not picked then
+        local offer=interact or vise.input.pad_just_pressed("DPAD_RIGHT")
+        if not ped then
+            if offer then
+                notify(if reason=="outside shift area" then "Both of you need to be inside the area."
+                    else "Focus a pedestrian on foot within "..c.range.." m.","contact")
+            end
+            return
+        end
         if not ticket and time-since >= c.requestDelay then
             ticket = shift.invite(id,ped,"npc",time)
-            if ticket then focus.request() end
+        end
+        if offer and not changed and not focus.open(ped,ticket~=nil,time) then
+            notify("Offer menu unavailable. Try again.","contact")
         end
         return
     end
@@ -310,7 +314,7 @@ vise.on_unload(function(reason)
     if reason~="shutdown" then ui.clearRings(); app.unload(); finish() end
 end)
 local mapRetry, warned = 0,false
-log("alpha.9 loaded / Connect notifications")
+log("alpha.10 loaded / Connect notifications")
 vise.on_tick(function(dt)
     time += dt
     if not vise.native.available() then connect.take(); app.hide(); finish(); return end
@@ -322,7 +326,6 @@ vise.on_tick(function(dt)
         return
     end
     if not actor or not vise.native.handle_valid(actor) then return end
-    focus.tick(dt)
     ui.display(time)
     if time >= mapRetry then
         local synced,why = pcall(ui.sync,time,rules.unlocked(zones,stats),zones,c.names,config.showRadius)

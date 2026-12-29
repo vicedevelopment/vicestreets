@@ -1,6 +1,16 @@
 -- Run with the published SDK helpers, substituting only the game host
--- and the unused list menu. No graphics, native runtime or installation.
-local registry={list_menu_helpers={update=function() end,close=function() end}}
+-- and the underlying list renderer. No graphics, native runtime or installation.
+local event,selected,list
+local registry={list_menu_helpers={
+    open=function(rows) list=rows;return true end,
+    is_open=function() return list~=nil end,
+    update=function()
+        local action=event
+        if action then event,list=nil,nil end
+        return action,1
+    end,
+    close=function() list=nil end,
+}}
 local function require(name) return assert(registry[name],name) end
 local function yes() return true end
 local function noop() end
@@ -75,5 +85,17 @@ paint()
 assert(token==27 and drawn=="Unknown")
 app.hide()
 assert(token==0)
+for _,action in ipairs({"picked","back"}) do
+    selected=nil
+    assert(game.menu({"Offer prism","Leave"},{
+        on_select=function(i,label) assert(i==1); selected=label end,
+        on_cancel=function() selected="cancel" end,
+    }))
+    assert(game.is_menu_open())
+    event=action
+    game.update()
+    assert(not game.is_menu_open() and selected==(if action=="back" then "cancel" else "Offer prism"))
+end
+print("PASS: VISE menu selection and Back dispatch")
 game.close_all()
 print("PASS: VISE 0.9.10 phone app registration and launch callbacks")

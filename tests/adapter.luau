@@ -18,7 +18,7 @@ local function delivered(body)
     return 1
 end
 local pos, candidate = {x=0,y=1,z=2},true
-local prompt,disabled,invalid,offset=nil,false,nil,1
+local prompt,unfocused,invalid,offset=nil,false,nil,1
 local player,ped = string.rep("A",16),string.rep("B",16)
 local function newId() lastId += 1; return lastId end
 local function count()
@@ -101,7 +101,7 @@ local vise={
             if name=="PLAYER::GET_PLAYER_INTERACTION_TARGET_ENTITY" then
                 assert(signature=="i32,buf,b,b->b" and args[1]==0 and not args[3] and not args[4])
                 assert(typeof(args[2])=="buffer" and buffer.len(args[2])==16)
-                if not candidate then return false end
+                if not candidate or unfocused then return false end
                 buffer.writestring(args[2],0,if invalid=="self" then player else ped)
                 return true
             end
@@ -168,17 +168,19 @@ modules.game_ui.phone={app=function(options)
     tile=options
     return 99
 end}
-local created,hidden=0,0
-modules.ui_kit={
-    label=function(ped,text,opts)
-        assert(not prompt and opts.max_distance==3)
-        created+=1
-        prompt={text=text,set=function(self,v) self.text=v.text end,
-            remove=function(self) assert(self==prompt);hidden+=1;prompt=nil end}
-        return prompt
-    end,
-    tick=function() assert(prompt) end,
-}
+modules.game_ui.menu=function(rows,opts)
+    assert(not prompt and rows[2]=="Leave")
+    prompt=opts
+    prompt.rows=rows
+    return true
+end
+modules.game_ui.is_menu_open=function() return prompt~=nil end
+modules.game_ui.close_menu=function() prompt=nil end
+local function pick(row)
+    local old=assert(prompt)
+    prompt=nil
+    if row then old.on_select(row) else old.on_cancel() end
+end
 local rings={}
 modules.world_nav={
     add_radius_blip=function(x,y,z,r,opts)
@@ -303,61 +305,56 @@ step()
 assert(not prompt)
 pos.x=630
 step()
-local oldLabel=prompt
-candidate=false
-step("E")
-assert(prompt==oldLabel and writes==0)
-candidate=true
-step("E")
-ped=string.rep("C",16)
-step("E")
-assert(prompt and prompt~=oldLabel and writes==0)
-step(nil,4)
-assert(string.find(prompt.text,"Accept request") and writes==0)
-step("E")
 assert(not prompt)
+step("E")
+local stale=assert(prompt)
+assert(prompt.rows[1]=="Offer prism")
+ped=string.rep("C",16)
+step()
+assert(not prompt and writes==0)
+step("E")
+stale.on_select(1)
+step()
+assert(prompt and writes==0)
+pick(nil)
+step()
+step("E")
+step(nil,11)
+assert(not prompt and writes==0)
+step("E")
+pick(1)
+offset=5
+step()
+assert(not prompt and writes==0)
+offset=1
+step()
+step("E",4)
+assert(prompt.rows[1]=="Accept request")
+unfocused=true
+local old=prompt
+pick(1)
+old.on_select(1)
+step()
+unfocused=false
 assert(writes==1 and store[key].done+store[key].refused==1)
 step("E")
-assert(writes==1)
-disabled=true
-step(nil,2)
-step("E",2)
-disabled=false
-assert(writes==2 and store[key].done>0)
-assert(store[key].stock==12-store[key].done and store[key].credits==store[key].done*45)
-step("X",4)
-shows("Shift ended")
--- No social menu slots. Keep one label through a short focus gap.
+assert(writes==1 and not prompt)
 step("E",4)
+pick(2)
 step()
-local current=prompt
-candidate=false
-step("E")
-assert(prompt==current and writes==2)
-candidate=true
-step("pad_DPAD_RIGHT")
-assert(prompt==current and writes==2)
-step("pad_DPAD_RIGHT")
-assert(not prompt and writes==3)
-step(nil,2)
-step("E")
-assert(not prompt and writes==4)
-step(nil,2)
-step("E")
+assert(writes==1)
+for i=2,5 do
+    step(if i==2 then "pad_DPAD_RIGHT" else "E",4)
+    assert(prompt and writes==i-1)
+    pick(1)
+    step()
+    assert(not prompt and writes==i)
+end
+assert(store[key].done>0 and store[key].stock==12-store[key].done and store[key].credits==store[key].done*45)
+step("E",4)
+step("X")
 assert(not prompt and writes==5)
-step(nil,2)
-candidate=false
-step()
-step(nil,0.45)
-assert(not prompt and writes==5)
-candidate=true
-step()
-offset=6
-step("E")
-assert(not prompt and writes==5 and created==hidden)
-offset=1
-step("X",4)
-print("PASS: one world label, focus changes, keyboard and controller")
+print("PASS: native list, Back, Leave, expiry, focus changes, replay, keyboard and controller")
 local earned=store[key]
 step("F7",4)
 step("F7",0.1)
@@ -395,7 +392,8 @@ step(nil,0.2)
 local level=modules.streets.level(store[key])
 for i=1,7 do
     if modules.streets.level(store[key])>level then break end
-    step(if prompt then "E" else nil,4)
+    step("E",4)
+    if prompt then pick(1); step() end
     step(nil,1.5)
 end
 assert(modules.streets.level(store[key])>level)
@@ -662,5 +660,5 @@ print("PASS: invalid icon fallback, repeated native thread callbacks without not
 pressed="unload"
 for _,f in ipairs(callbacks) do f("reload") end
 assert(#blocked==0,blocked[1])
-print("PASS: Connect SMS, throttle, nearest unlocked GPS, single pictogram POI, no modal controls, profile isolation, exchanges and grace")
+print("PASS: Connect SMS, throttle, nearest unlocked GPS, single pictogram POI, no global input capture, profile isolation, exchanges and grace")
 print("PASS: home tile, painted rank and route, back, close, HUD toggle, overlay loss")
