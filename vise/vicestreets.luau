@@ -78,7 +78,7 @@ local function mark(index,pos)
     local title = c.names[index]..(if stats == saved then " marked" else " (test)")
     if rules.level(stats) < c.required[index] then
         notify(title.." / Locked","mark")
-    else notify(title.." / "..zones[index].radius.." m / "..keys.interact.." Start","mark") end
+    else notify(title.." / "..zones[index].radius.." m / Start in Connect","mark") end
 end
 
 local function position(ped)
@@ -99,19 +99,24 @@ local function navigate(id,pos)
     return true
 end
 
-local function route(pos)
+local function nearest(pos)
     local best,distance = nil,math.huge
     for _,i in ipairs(rules.unlocked(zones,stats)) do
         local z = zones[i]
         local squared = (pos.x-z.x)^2+(pos.y-z.y)^2+(pos.z-z.z)^2
         if squared < distance then best,distance = i,squared end
     end
+    return best
+end
+
+local function route(pos)
+    local best=nearest(pos)
     if not best then notify("No unlocked corner marked","route"); return end
     navigate(best,pos)
 end
 
 local function status()
-    local state=if shift.active() then "On shift" else "Off shift"
+    local state=if shift.active() then "On shift: "..c.tiers[shift.zone()] else "Off shift"
     notify((if stats ~= saved then "TEST " else "")..rules.progress(stats).." / "..state.." / "..stats.stock.." "..c.item.." / $"..stats.credits,"status")
 end
 
@@ -138,11 +143,13 @@ local function applyChange(action,value)
     return true
 end
 
-local function start(id)
+local function start(id,pos)
     if shift.active() then status(); return end
-    if not id then notify("Outside an area. Choose Nearest GPS in Connect."); return end
-    if not shift.check(id) then
-        notify(c.tiers[id].." required. Choose Nearest GPS for an unlocked area.")
+    if not id or not shift.check(id) then
+        local reason=if id then c.tiers[id].." required." else "Outside an area."
+        local target=nearest(pos)
+        local hint=if target then "Nearest GPS: "..c.names[target] else "No unlocked area marked."
+        notify(reason.." Off shift. "..hint,"eligibility")
     elseif time<nextContact then notify("Wait a moment before starting again.")
     elseif stats.stock==0 and not shift.refill(id) then notify("Refill failed")
     elseif shift.start(id) then
@@ -162,21 +169,21 @@ local app = require("streets_phone").new(game,rules,config,require("streets_view
     fallback=function() notify("Open WhatUp > Connect for status, GPS and shifts.","phone") end,
     shift=function(pos,active)
         if active then finish(); notify("Shift ended","shift"); return "Shift ended" end
-        start(rules.corner(zones,pos))
+        start(rules.corner(zones,pos),pos)
         return if shift.active() then "Shift started" else "Check Connect for eligibility"
     end,
     panel=if dev then dev.panel(rules,config,applyChange) else nil,
 })
 
 local function outside()
-    if c.allowMark and rules.vacant(zones) then return keys.mark.." Mark a corner / "..keys.routes.." Nearest" end
+    if dev and c.allowMark and rules.vacant(zones) then return keys.mark.." Mark a corner / "..keys.routes.." Nearest" end
     if #rules.unlocked(zones,stats)>0 then return keys.routes.." Route to nearest corner" end
     return "No unlocked corners assigned"
 end
 
 
 local function handleReply(action,pos,id)
-    if action=="start" then start(id)
+    if action=="start" then start(id,pos)
     elseif action=="stop" and shift.active() then
         finish()
         notify("Shift ended","shift")
@@ -195,9 +202,11 @@ local function handleReply(action,pos,id)
 end
 
 local phoneWarning=false
+local lastArea
 local function update()
     if vise.gameui.available() then ui.update() end
     local action=connect.take()
+    if action then log("Connect action / "..action) end
     local player = vise.native.call("PLAYER::PLAYER_PED_ID","->h")
     local pos = position(player)
     if player ~= actor or not pos then
@@ -208,6 +217,8 @@ local function update()
     actor = player
     if not pos then return end
     local id = rules.corner(zones,pos)
+    local area=if not id then "outside" elseif rules.level(stats)<c.required[id] then c.tiers[id].." locked" else c.tiers[id].." eligible"
+    if area~=lastArea then log("area / "..area); lastArea=area end
     local ok,inPhone = pcall(app.tick,time,stats,zones,pos,shift.active())
     if not ok then
         app.hide()
@@ -247,18 +258,19 @@ local function update()
     end
     if inPhone then clearContact(); return end
     if dev and vise.input.just_pressed(keys.dev) then
+        clearContact()
         notify(dev.inspect(rules,zones,pos,id,stats~=saved),"inspect")
         return
     end
-    if vise.input.just_pressed(keys.routes) then route(pos); return end
-    if vise.input.just_pressed(keys.status) then status(); return end
+    if vise.input.just_pressed(keys.routes) then clearContact(); route(pos); return end
+    if vise.input.just_pressed(keys.status) then clearContact(); status(); return end
     if paused then return end
     local eligible = shift.check(id)
-    if vise.input.just_pressed(keys.mark) then
-        if shift.active() then notify(keys.stop.." End shift before marking"); return end
+    if dev and vise.input.just_pressed(keys.mark) then
+        if shift.active() then clearContact(); notify("End shift in Connect before marking"); return end
         if not c.allowMark then notify("Marking disabled"); return end
         if id then
-            notify(c.names[id].." / "..zones[id].radius.." m"..(if eligible then " / "..keys.interact.." Start" else " / "..c.tiers[id].." required"))
+            notify(c.names[id].." / "..zones[id].radius.." m"..(if eligible then " / Start in Connect" else " / "..c.tiers[id].." required"))
             return
         end
         local index = rules.vacant(zones)
@@ -267,29 +279,25 @@ local function update()
         return
     end
     local interact = vise.input.just_pressed(keys.interact)
-    if not id then
-        if interact then notify(outside()) end
-        return
-    end
-    if not eligible then
-        if interact then start(id) end
-        return
-    end
-    if not shift.active() then
-        if interact then start(id) end
+    if not eligible or not shift.active() then
+        if interact then start(id,pos) end
         return
     end
     if time < nextContact then return end
-    local ped = focus.current(actor,pos,zones,id)
+    local ped,reason = focus.current(actor,pos,zones,id,time)
     if ped ~= contact then
         clearContact()
         contact,since = ped,time
     end
     if not ped then
-        if interact then notify("Focus a pedestrian within "..c.range.." m.","contact") end
+        if interact then
+            notify(if reason=="outside shift area" then "Both of you need to be inside the area."
+                else "Focus a pedestrian on foot within "..c.range.." m.","contact")
+        end
         return
     end
-    local picked = focus.pick(ped,interact)
+    local picked,fallback = focus.pick(ped,interact)
+    if fallback and not picked then notify(keys.interact.." Offer prism / stay focused","contact") end
     if not picked then
         if not ticket and time-since >= c.requestDelay then
             ticket = shift.invite(id,ped,"npc",time)

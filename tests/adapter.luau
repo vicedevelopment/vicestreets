@@ -102,6 +102,7 @@ local vise={
             end
             if name=="ENTITY::IS_ENTITY_A_PED" then return invalid~="prop" end
             if name=="PED::IS_PED_A_PLAYER" then return invalid=="player" end
+            if name=="PED::IS_PED_IN_ANY_VEHICLE" then return invalid=="riding" end
             if name=="PED::IS_PED_HUMAN" then return invalid~="animal" end
             if name=="VISE::_SMS_SEND" then
                 assert(registered and args[1]==51)
@@ -242,7 +243,7 @@ step("E",4)
 shows("Hustler required")
 pos.x=500
 step("F8",4)
-shows("225 m")
+if modules.streets.config.development then shows("225 m") end
 candidate=false
 assert(string.find(reply(2),"Shift started",1,true) and string.find(commands,"End shift",1,true))
 assert(string.find(reply(2),"Shift ended",1,true))
@@ -265,7 +266,7 @@ pos.x=632
 step(nil,3.6)
 shows("shift resumed")
 candidate=true
-for _,reason in ipairs({"self","animal","player","prop","dead"}) do
+for _,reason in ipairs({"self","animal","player","prop","dead","riding"}) do
     invalid=reason
     step("E")
     assert(not prompt and writes==0)
@@ -287,11 +288,18 @@ step()
 assert(not prompt and writes==0)
 candidate=true
 step()
+local replaced=prompt.press
+replaced()
+ped=string.rep("C",16)
+step()
+assert(prompt and prompt.press~=replaced and writes==0)
+replaced()
 stale()
 step("E",4)
 assert(prompt.text=="Accept request" and writes==0)
 prompt.press()
 prompt.press()
+prompt.exists=function() return false end
 step(nil,0.1)
 assert(not prompt)
 assert(writes==1 and store[key].done+store[key].refused==1)
@@ -317,14 +325,18 @@ step(nil,3.6)
 shows("Shift over")
 pos.x=1550
 step("F8",4)
-shows("Regular area marked")
-assert(writes==3 and store.corners[3].x==pos.x and count()==1)
+if modules.streets.config.development then
+    shows("Regular area marked")
+    assert(writes==3 and store.corners[3].x==pos.x and count()==1)
+else
+    assert(writes==2 and not store.corners[3])
+end
 assert(waypoint.x==500 and store[key]==earned)
 generation+=1
 step()
 assert(count()==1)
 local open=modules.streets.unlocked(store.corners,{xp=modules.streets.threshold(9)})
-assert(#open==3)
+assert(#open==(if modules.streets.config.development then 3 else 2))
 if modules.streets.config.development then
     local dev=modules.streets_dev
     dev.testLevel,dev.testStock=9,2
