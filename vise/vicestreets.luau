@@ -153,7 +153,7 @@ local function start(id,pos)
     elseif time<nextContact then notify("Wait a moment before starting again.")
     elseif stats.stock==0 and not shift.refill(id) then notify("Refill failed")
     elseif shift.start(id) then
-        notify("Shift started / "..zones[id].radius.." m / Close phone. Focus a pedestrian within "..c.range.." m.","shift")
+        notify("Shift started / "..zones[id].radius.." m. Focus within "..c.range.." m. Offer prism: "..keys.interact.." or D-pad Right.","shift")
     else notify("Shift unavailable") end
 end
 
@@ -285,6 +285,11 @@ local function update()
     end
     if time < nextContact then return end
     local ped,reason = focus.current(actor,pos,zones,id,time)
+    if not ped and contact and focus.gap(reason,time) then
+        shift.cancel()
+        ticket,since=nil,time
+        return
+    end
     if ped ~= contact then
         clearContact()
         contact,since = ped,time
@@ -296,8 +301,9 @@ local function update()
         end
         return
     end
-    local picked,fallback = focus.pick(ped,interact)
-    if fallback and not picked then notify(keys.interact.." Offer prism / stay focused","contact") end
+    local offer=interact or vise.input.pad_just_pressed("DPAD_RIGHT")
+    local picked,fallback = focus.pick(ped,offer)
+    if fallback and not picked then notify("Offer prism: "..keys.interact.." or D-pad Right / stay focused","contact") end
     if not picked then
         if not ticket and time-since >= c.requestDelay then
             ticket = shift.invite(id,ped,"npc",time)

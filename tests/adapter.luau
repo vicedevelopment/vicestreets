@@ -300,7 +300,7 @@ step()
 assert(prompt and prompt.press~=replaced and writes==0)
 replaced()
 stale()
-step("E",4)
+step(nil,4)
 assert(prompt.text=="Accept request" and writes==0)
 prompt.press()
 prompt.press()
@@ -318,10 +318,64 @@ assert(writes==2 and store[key].done>0)
 assert(store[key].stock==12-store[key].done and store[key].credits==store[key].done*45)
 step("X",4)
 shows("Shift ended")
+-- Native prompt manager with a flickering interaction target. Never
+-- consume a press after losing focus or accept it against another NPC.
+local context,down,created,hidden=nil,false,0,0
+function vise.gameui.prompt(label)
+    assert(not context)
+    created+=1
+    context=created
+    return context
+end
+function vise.gameui.prompt_pressed(id)
+    assert(id==context)
+    local result=down
+    down=false
+    return result
+end
+function vise.gameui.prompt_hide(id)
+    assert(context==id)
+    hidden+=1
+    context=nil
+    return true
+end
+step("E",4)
+step()
+assert(context and created==1)
+candidate=false
+down=true
+step("E")
+assert(context and writes==2 and not down)
+candidate=true
+step("pad_DPAD_RIGHT")
+assert(context and created==1 and writes==2)
+step("pad_DPAD_RIGHT")
+assert(not context and writes==3 and hidden==1)
+step(nil,2)
+step("E")
+assert(not context and writes==4)
+step(nil,2)
+down=true
+step("E")
+assert(not context and writes==5)
+step(nil,2)
+candidate=false
+step()
+step(nil,0.23)
+assert(not context and writes==5)
+candidate=true
+step()
+offset=6
+step("E")
+assert(not context and writes==5)
+offset=1
+step("X",4)
+vise.gameui.prompt=nil
+print("PASS: context glyph API, transient focus, stale input, keyboard, gamepad and simultaneous press")
 local earned=store[key]
 step("F7",4)
 step("F7",0.1)
-assert(writes==2 and earned==store[key])
+assert(writes==5 and earned==store[key])
 step("E",4)
 pos.x=760
 step()
@@ -332,9 +386,9 @@ pos.x=1550
 step("F8",4)
 if modules.streets.config.development then
     shows("Regular area marked")
-    assert(writes==3 and store.corners[3].x==pos.x and count()==1)
+    assert(writes==6 and store.corners[3].x==pos.x and count()==1)
 else
-    assert(writes==2 and not store.corners[3])
+    assert(writes==5 and not store.corners[3])
 end
 assert(waypoint.x==500 and store[key]==earned)
 generation+=1

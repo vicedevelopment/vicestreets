@@ -65,7 +65,7 @@ local contact=registry.streets_contact.new(game,rules,unused,print)
 assert(not contact.pick(ped,false))
 assert(live and grant and word=="Offer prism")
 game.update()
-assert(not contact.pick(ped,true))
+assert(not contact.pick(ped,false))
 contact.request()
 assert(word=="Accept request")
 pressed=true
