@@ -13,7 +13,7 @@ M.config = {
     required = {1,5,9,13,17},
 }
 local c = M.config
-for i,title in ipairs(c.tiers) do c.names[i] = title.." area" end
+for i in ipairs(c.tiers) do c.names[i] = "Marked corner "..i end
 
 function M.threshold(level)
     return (level-1)*(50+5*(level-2))

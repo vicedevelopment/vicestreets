@@ -156,7 +156,7 @@ local map={
     style=function(_,o) assert(o.category==221 and o.sprite==222 and not o.parent);return 223 end,
     category=function(_,o) assert(o.style==223);return true end,
     poi=function(name,z,cat,opts)
-        assert(string.match(name,"^%a+ area$") and not opts.persist and opts.text==name)
+        assert(string.match(name,"^Marked corner %d$") and not opts.persist and opts.text==name)
         local id=newId(); pins[id]=z;return id
     end,
     remove_poi=function(id) assert(pins[id]);pins[id]=nil;return true end,
@@ -189,7 +189,7 @@ modules.world_nav={
     end,
     remove_blip=function(id) assert(rings[id]);rings[id]=nil;return true end,
 }
-vise.gameui.text_key=function(name) assert(string.find(name," area boundary"));return 77 end
+vise.gameui.text_key=function(name) assert(string.find(name," boundary"));return 77 end
 vise.gameui.text_key_release=function(k) assert(k==77) end
 local function require(name) return assert(modules[name],name) end
 local mockContact
@@ -250,16 +250,16 @@ for _=1,45 do step("K") end
 assert(#sms==1)
 pos.x=997
 assert(string.find(reply(2),"Hustler required",1,true))
-assert(string.find(reply(1),"Choose a waypoint",1,true))
-assert(commands=="GPS Unknown\nBack" and not string.find(commands,"Hustler"))
-assert(string.find(reply(0),"Waypoint: Unknown area",1,true) and waypoint.x==500)
+assert(string.find(reply(1),"Waypoint: Marked corner 1",1,true))
+assert(commands=="Status\nNearest GPS\nStart shift\nGPS 1")
+assert(string.find(reply(0),"Off shift",1,true))
 waypoint=nil
-assert(string.find(reply(3),"Waypoint: Unknown area",1,true) and waypoint.x==500)
+assert(string.find(reply(3),"Waypoint: Marked corner 1",1,true) and waypoint.x==500)
 step("J")
-shows("Waypoint: Unknown area")
+shows("Waypoint: Marked corner 1")
 assert(waypoint.x==500 and waypoint.y==1 and waypoint.z==2)
 step("F7",4)
-if modules.streets.config.development then shows("Hustler area") end
+if modules.streets.config.development then shows("Marked corner 2") end
 assert(writes==0 and count()==1)
 step("E",4)
 shows("Hustler required")
@@ -371,7 +371,7 @@ shows("Shift over")
 pos.x=1550
 step("F8",4)
 if modules.streets.config.development then
-    shows("Regular area marked")
+    shows("Marked corner 3 marked")
     assert(writes==6 and store.corners[3].x==pos.x and count()==1)
 else
     assert(writes==5 and not store.corners[3])
@@ -415,7 +415,7 @@ tile.on_open(99)
 step("ENTER")
 local access=modules.streets.config.development and modules.streets_config.password~=nil
 assert((table.find(labels,"Vice Streets Admin")~=nil)==access)
-assert(overlay==99 and table.find(labels,"Unknown area") and not table.find(labels,"Hustler area"))
+assert(overlay==99 and table.find(labels,"Marked corner 1") and not table.find(labels,"Marked corner 2"))
 local _,_,left=modules.streets.rank(store[key])
 assert(table.find(labels,left.." XP to Hustler"))
 waypoint=nil
@@ -516,7 +516,7 @@ if access then
     assert(count()==3 and store[key].xp==rep)
     before+=2
     step("BACKSPACE")
-    has("Hustler area")
+    has("Marked corner 2")
     step("DOWN")
     step("ENTER")
     assert(waypoint.x==1000)
@@ -592,13 +592,13 @@ assert(added==1 and overlay==0)
 local old=#thread
 poll=true
 step()
-assert(#thread==old+1 and overlay==0 and string.find(thread[#thread].text,"Off shift",1,true))
+assert(#thread==old and overlay==0)
 poll=true
 step()
-assert(#thread==old+1)
+assert(#thread==old)
 poll=true
 step(nil,2)
-assert(#thread==old+1,"reopening the tile duplicated a status")
+assert(#thread==old,"reopening the tile duplicated a status")
 generation+=1
 grid[2].locked=true
 step()

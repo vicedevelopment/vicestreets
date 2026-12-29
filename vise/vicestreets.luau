@@ -26,23 +26,17 @@ end
 
 local shift = rules.new(stats,saveProfile,math.random)
 
-local choosingArea=false
 local function replies()
-    if choosingArea then
-        local rows={}
-        for _,i in ipairs(rules.unlocked(zones,stats)) do
-            table.insert(rows,{id="gps"..i,label="GPS "..c.tiers[i]})
-        end
-        table.insert(rows,{id="status",label="Back"})
-        return rows
-    end
     local active=shift.active()
     local choices={
         {id="status",label="Status"},
-        {id="areas",label="Areas"},
-        {id=if active then "stop" else "start",label=if active then "End shift" else "Start shift"},
         {id="nearest",label="Nearest GPS"},
+        {id=if active then "stop" else "start",label=if active then "End shift" else "Start shift"},
     }
+    -- Three stable controls plus up to five routes fit PhoneComms' eight replies.
+    for _,i in ipairs(rules.unlocked(zones,stats)) do
+        table.insert(choices,{id="gps"..i,label="GPS "..i})
+    end
     return choices
 end
 
@@ -116,7 +110,7 @@ local function route(pos)
 end
 
 local function status()
-    local state=if shift.active() then "On shift: "..c.tiers[shift.zone()] else "Off shift"
+    local state=if shift.active() then "On shift: "..c.names[shift.zone()] else "Off shift"
     notify((if stats ~= saved then "TEST " else "")..rules.progress(stats).." / "..state.." / "..stats.stock.." "..c.item.." / $"..stats.credits,"status")
 end
 
@@ -157,15 +151,9 @@ local function start(id,pos)
     else notify("Shift unavailable") end
 end
 
-local function openMessages()
-    replying=true
-    status()
-    replying=false
-end
-
 local config=require("streets_config")
 local app = require("streets_phone").new(game,rules,config,require("streets_view"),{
-    route=navigate,log=log,openMessages=openMessages,onIcon=connect.avatar,
+    route=navigate,log=log,onIcon=connect.avatar,
     fallback=function() notify("Open this text or choose Connect in WhatUp for status, GPS and shifts.","phone") end,
     shift=function(pos,active)
         if active then finish(); notify("Shift ended","shift"); return "Shift ended" end
@@ -188,13 +176,6 @@ local function handleReply(action,pos,id)
         finish()
         notify("Shift ended","shift")
     elseif action=="nearest" then route(pos)
-    elseif action=="areas" then
-        local list={}
-        for _,i in ipairs(rules.unlocked(zones,stats)) do
-            table.insert(list,c.tiers[i].." "..rules.distance(pos,zones[i]).." m")
-        end
-        choosingArea=#list>0
-        notify(if choosingArea then "Choose a waypoint. "..table.concat(list," / ") else "No unlocked areas marked.")
     elseif string.match(action,"^gps[1-5]$") then
         local i=tonumber(string.sub(action,4))
         if not table.find(rules.unlocked(zones,stats),i) then status() else navigate(i,pos) end
@@ -252,7 +233,7 @@ local function update()
         clearContact()
         replying=true
         local ok=pcall(handleReply,action,pos,id)
-        replying,choosingArea=false,false
+        replying=false
         if not ok then log("Connect action unavailable"); status() end
         return
     end

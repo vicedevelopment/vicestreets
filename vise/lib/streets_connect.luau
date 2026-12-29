@@ -66,6 +66,8 @@ function M.new(phone,log,key,menu)
                 local msg=cached[i]
                 if type(msg)~="table" or type(msg.text)~="string" or #msg.text<1
                     or #msg.text>240 or string.find(msg.text,"%c") then continue end
+                local last=history[#history]
+                if last and last.from==msg.from and last.text==msg.text then continue end
                 if msg.from=="player" then
                     pcall(sender.send_reply,sender,msg.text)
                 elseif msg.from=="contact" then
@@ -75,7 +77,7 @@ function M.new(phone,log,key,menu)
             end
         end
         restoring=false
-        if send("Welcome back. Choose Status, Areas or Start shift below.",true) then
+        if send("Welcome back. Choose Status, GPS or Start shift below.",true) then
             log("Connect registered / history restored: "..#history)
         else log("Connect greeting unavailable") end
     end
@@ -86,10 +88,7 @@ function M.new(phone,log,key,menu)
         return id
     end
 
-    local lastStatus
     function api.deliver(body,silent)
-        if silent and not pending and allowed.status and body==lastStatus then return true end
-        lastStatus=if silent and string.find(body," XP to ",1,true) then body else nil
         if not send(body,silent) then return false end
         if ready and key then
             remember("contact",body)

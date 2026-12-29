@@ -149,7 +149,7 @@ function M.new(game,rules,config,view,actions)
         if nativeTile then
             local opened=shortcut.poll(now)
             if opened==nil then nativeTile=nil
-            elseif opened then actions.openMessages() end
+            end
             return opened==true or bridge.is_open()
         end
         if not launch and not claim then return bridge.is_open() end
