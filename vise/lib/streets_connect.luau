@@ -19,14 +19,24 @@ function M.new(phone,log,key,menu)
             allowed={}
         end
     end
-    local sender=phone.contact({
+    local spec={
         id="vicestreets_connect",name="Connect",subtitle="Vice Streets",
         callable=true,textable=true,
         on_reply=choose,
         on_text_open=function() log("Connect thread opened") end,
         on_call=function() choose("status") end,
-    })
+    }
+    local sender=phone.contact(spec)
 
+    function api.avatar(keyValue)
+        if type(keyValue)~="string" or not string.match(keyValue,"^0[xX]%x+$") then return end
+        if spec.avatar==keyValue then return end
+        spec.avatar=keyValue
+        -- Reuse the original contact handle and native ID. Do not remove
+        -- the thread, append another greeting or replay any replies.
+        local ok,updated=pcall(phone.contact,spec)
+        if not ok or updated~=sender then log("Connect avatar update unavailable") end
+    end
 
     local function send(body,silent)
         local replies=menu()

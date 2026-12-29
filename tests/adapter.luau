@@ -38,12 +38,16 @@ local failWrite=false
 local generation = 1
 local textReady=true
 local tile,paints,labels,overlay,hudReady,phoneOpen=nil,{},{},0,true,false
+local openedThread,avatar,bound=0,nil,0
 local thread,commands,queue,registered={},"",nil,false
 local historyKey="connect_"..key
 store[historyKey]={{from="contact",text="Old message"},{from="player",text="Start shift"}}
 local function bubble(from,body) table.insert(thread,{from=from,text=body}) end
 local bridge={
-    contact_add=function(name,title)
+    contact_add=function(name,title,iconKey,_,_,prior)
+        if registered then assert(prior==51) end
+        bound+=1
+        avatar=iconKey
         assert(name=="Connect" and title=="Vice Streets")
         registered=true
         return 51
@@ -115,6 +119,7 @@ local vise={
                 return 1
             end
             if name=="VISE::_SMS_POLL_REPLY" then
+                if args[2]==-2 and openedThread>0 then openedThread-=1;return 1 end
                 if args[2]==-3 and queue then local pick=queue;queue=nil;return pick end
                 return -1
             end
@@ -158,7 +163,7 @@ local map={
 }
 local modules={game_ui={map=map,update=noop,close_all=function() pins={} end}}
 modules.game_ui.phone={app=function(options)
-    assert(options.id=="vicestreets" and options.label=="Vice Streets" and options.icon_path=="vicestreets/phone.png")
+    assert(options.id=="vicestreets" and options.label=="Vice Streets" and (options.icon_path=="vicestreets/corner.png" or options.icon_key=="501"))
     tile=options
     return 99
 end}
@@ -176,7 +181,7 @@ local mockContact
 modules.phone_comms={
     contact=function(c)
         assert(c.name=="Connect" and c.callable and c.textable)
-        c.native_id=bridge.contact_add(c.name,c.subtitle)
+        c.native_id=bridge.contact_add(c.name,c.subtitle,c.avatar,nil,true,c.native_id)
         function c:send_reply(text) bubble("player",text); self.on_reply(text) end
         mockContact=c
         return c
@@ -392,7 +397,7 @@ hudReady=false
 tile.on_open(99)
 step(nil,4)
 assert(overlay==0 and writes==before)
-shows("WhatUp > Connect")
+shows("Connect in WhatUp")
 hudReady=true
 tile.on_open(99)
 step()
@@ -564,6 +569,54 @@ step()
 step(nil,2)
 assert(added==1 and overlay==0)
 print("PASS: localized Messages shortcut, missing HUD, one launch, locked or occupied tile, release")
+-- Mirror the reported invalid_arg and a second phone visit with no HUD.
+generation+=1
+grid[2].locked=false
+grid[3]=nil
+local attempts=0
+vise.gameui.picture_load=function(path,name)
+    attempts+=1
+    if path=="vicestreets/phone.png" then
+        assert(name=="vicestreets_home_v8")
+        return false,"invalid_arg"
+    end
+    assert(path=="vicestreets/corner.png" and not name)
+    return "0x502"
+end
+bridge.app_add=function(_,_,iconKey,target)
+    assert(iconKey=="0x502" and target==4)
+    return 75
+end
+step()
+assert(bound==2 and avatar=="0x502" and attempts==2)
+for visit=1,2 do
+    phoneOpen=false
+    step(nil,2)
+    phoneOpen=true
+    poll=true
+    local banners=#sms
+    step()
+    if mockContact then mockContact.on_text_open() else openedThread=1 end
+    step()
+    assert(string.find(reply(0),"Off shift",1,true))
+    assert(#sms==banners and bound==2 and attempts==2 and overlay==0)
+end
+local openedCount=0
+for _,line in ipairs(log) do if string.find(line,"Connect thread opened",1,true) then openedCount+=1 end end
+assert(openedCount==2)
+-- A permanent error on both icons must not create an endless retry loop.
+generation+=1
+local failures=0
+vise.gameui.picture_load=function() return false,"invalid_arg" end
+modules.game_ui.phone.app=function(o)
+    assert(o.icon_path=="vicestreets/corner.png")
+    failures+=1
+    return nil,"invalid_arg"
+end
+step()
+step(nil,16)
+assert(failures==1)
+print("PASS: invalid icon fallback, repeated native thread callbacks without notification, bounded retries")
 pressed="unload"
 for _,f in ipairs(callbacks) do f("reload") end
 assert(#blocked==0,blocked[1])

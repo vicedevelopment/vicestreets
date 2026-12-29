@@ -29,13 +29,31 @@ local function lookup(bridge)
     return target
 end
 
-function M.new(log)
+function M.new(log,onIcon)
     local bridge=vise.gameui.phone
     local id,picture,last,probeAt,started=nil,nil,nil,0,nil
     local api={}
+    local shared=false
+    function api.picture()
+        if picture then return picture end
+        -- The SDK defaults to the file stem. "phone" is not a unique key.
+        local loaded,why=vise.gameui.picture_load(icon,"vicestreets_home_v8")
+        if type(loaded)~="string" then
+            log("home icon declined / "..tostring(why).." / trying corner icon")
+            loaded,why=vise.gameui.picture_load("vicestreets/corner.png")
+            shared=true
+        else shared=false end
+        if type(loaded)~="string" then
+            log("corner icon declined / "..tostring(why))
+            return nil
+        end
+        picture=loaded
+        if onIcon then onIcon(picture) end
+        return picture
+    end
     function api.clear()
         if id then pcall(bridge.app_remove,id) end
-        if picture then pcall(vise.gameui.picture_release,picture) end
+        if picture and not shared then pcall(vise.gameui.picture_release,picture) end
         id,picture,last,probeAt,started=nil,nil,nil,0,nil
     end
 
@@ -53,15 +71,10 @@ function M.new(log)
             log("Messages shortcut unavailable / "..tostring(why or "label lookup"))
             return false
         end
-        if not picture then
-            local loaded=vise.gameui.picture_load(icon)
-            if type(loaded)~="string" then log("Phone icon unavailable"); return false end
-            picture=loaded
-        end
+        if not api.picture() then return false end
         local tile,reason=bridge.app_add("vicestreets","Vice Streets",picture,target)
         if type(tile)~="number" then
             log("Messages shortcut declined / "..tostring(reason))
-            api.clear()
             return false
         end
         id=tile

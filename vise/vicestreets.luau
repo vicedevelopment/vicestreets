@@ -1,4 +1,4 @@
--- Vice Streets | offline VISE 0.9.10 | alpha.7
+-- Vice Streets | offline VISE 0.9.10 | alpha.8
 local rules = require("streets")
 local game = require("game_ui")
 local c = rules.config
@@ -165,8 +165,8 @@ end
 
 local config=require("streets_config")
 local app = require("streets_phone").new(game,rules,config,require("streets_view"),{
-    route=navigate,log=log,openMessages=openMessages,
-    fallback=function() notify("Open WhatUp > Connect for status, GPS and shifts.","phone") end,
+    route=navigate,log=log,openMessages=openMessages,onIcon=connect.avatar,
+    fallback=function() notify("Open this text or choose Connect in WhatUp for status, GPS and shifts.","phone") end,
     shift=function(pos,active)
         if active then finish(); notify("Shift ended","shift"); return "Shift ended" end
         start(rules.corner(zones,pos),pos)
@@ -324,7 +324,7 @@ vise.on_unload(function(reason)
     if reason~="shutdown" then app.unload(); finish() end
 end)
 local mapRetry, warned = 0,false
-log("alpha.7 loaded / Connect notifications")
+log("alpha.8 loaded / Connect notifications")
 vise.on_tick(function(dt)
     time += dt
     if not vise.native.available() then connect.take(); app.hide(); finish(); return end

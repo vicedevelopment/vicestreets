@@ -9,7 +9,7 @@ function M.new(game,rules,config,view,actions)
     local panel = actions.panel
     local bridge = vise.gameui.phone
     local api = {}
-    local shortcut = require("streets_launcher").new(actions.log)
+    local shortcut = require("streets_launcher").new(actions.log,actions.onIcon)
     local nativeTile,lastFrame,reported,firstTick
     local tile,generation,launch,model,claim,drawn
     local time,retry,touched,painted = 0,0,0,0
@@ -53,16 +53,26 @@ function M.new(game,rules,config,view,actions)
         end
         if nativeTile~=false then return end
         retry = time+15
-        local id,reason = game.phone.app({
-            id="vicestreets",label="Vice Streets",icon_path="vicestreets/phone.png",
+        local options={
+            id="vicestreets",label="Vice Streets",
             on_open=function(value)
                 if value==tile and not claim then launch=value end
             end,
-        })
+        }
+        if vise.gameui.picture_load then options.icon_key=shortcut.picture() end
+        if not options.icon_key then options.icon_path="vicestreets/corner.png" end
+        local id,reason=game.phone.app(options)
+        if not id and options.icon_key then
+            -- Match the known working alpha.6 call, not the failed PNG load.
+            options.icon_key=nil
+            options.icon_path="vicestreets/corner.png"
+            id,reason=game.phone.app(options)
+        end
         if id then
             tile=id
             actions.log("dashboard tile registered")
         else
+            if reason=="invalid_arg" then retry=math.huge end
             actions.log("phone tile declined / "..tostring(reason))
         end
     end
